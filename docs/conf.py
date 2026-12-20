@@ -51,6 +51,7 @@ extensions = [
 myst_enable_extensions = [
     "dollarmath",
 ]
+myst_fence_as_directive = ["mermaid"]
 
 # Napoleon settings
 napoleon_google_docstring = False

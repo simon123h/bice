@@ -4,7 +4,7 @@
 
 This scenario shows what happens when `Problem.continuation_step()` is called.
 
-```{mermaid}
+```mermaid
 sequenceDiagram
     User->>Problem: continuation_step()
     Problem->>ProblemHistory: update()

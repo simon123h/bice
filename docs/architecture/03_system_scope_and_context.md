@@ -4,7 +4,7 @@
 
 The system context shows how _bice_'s focused continuation core interacts with users and pluggable external ecosystems.
 
-```{mermaid}
+```mermaid
 graph LR
     User["User / Researcher"] -->|"Scripts, Notebooks, HPC Jobs"| Bice["bice (Headless Continuation Core)"]
     UI["Companion Web UI (Vue 3 + TS, separate)"] -.->|"Reads Artifacts / Local API"| Bice

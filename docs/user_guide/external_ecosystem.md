@@ -2,7 +2,7 @@
 
 `bice` is designed as a **headless-first continuation and bifurcation engine** (ADR 005 & ADR 006). Rather than locking you into a single discretization or time-stepping library, it exposes small, library-agnostic protocols so you can plug in external tools directly.
 
-```{mermaid}
+```mermaid
 flowchart LR
     EXT_DISC["External Discretization\n(scipy.sparse, scikit-fem, FEniCSx, Dedalus, findiff)"]
     EXT_TIME["External Time Integrator\n(scipy.integrate, Diffrax, SUNDIALS)"]
