@@ -340,10 +340,8 @@ class TranslationConstraint(ConstraintEquation):
                 D_aff = eq.nabla[self.direction]
             else:  # 1d case
                 D_aff = eq.nabla
-            # extraction of the matrix part Q
-            from bice.pde.finite_differences import AffineOperator
-
-            if isinstance(D_aff, AffineOperator):
+            # duck-type check for AffineOperator (avoids importing bice.pde / findiff)
+            if hasattr(D_aff, "Q") and hasattr(D_aff, "G"):
                 D = D_aff.Q
                 G = D_aff.G
             else:

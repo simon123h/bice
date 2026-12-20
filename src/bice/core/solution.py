@@ -454,32 +454,25 @@ class BifurcationDiagram:
         """
         Plot the bifurcation diagram.
 
+        .. deprecated::
+            Use :func:`bice.plot.plot_diagram` instead.
+
         Parameters
         ----------
         ax
             The matplotlib axes to plot onto.
         """
-        if self.xlim is not None:
-            ax.set_xlim(self.xlim)
-        if self.ylim is not None:
-            ax.set_ylim(self.ylim)
-        # plot every branch separately
-        for branch in self.branches:
-            p, norm = branch.data()
-            # ax.plot(p, norm, "o", color="C0")
-            ax.plot(p, norm, linewidth=0.7, color="C0")
-            p, norm = branch.data(only="stable")
-            ax.plot(p, norm, linewidth=1.8, color="C0")
-            p, norm = branch.data(only="bifurcations")
-            ax.plot(p, norm, "*", color="C2")
-            # annotate bifurcations with their types
-            for bif in branch.bifurcations():
-                s = bif.bifurcation_type()
-                ax.annotate(" " + s, (bif.p, bif.norm))
-        ax.plot(np.nan, np.nan, "*", color="C2", label="bifurcations")
-        ax.set_xlabel(self.parameter_name if self.parameter_name else "parameter")
-        ax.set_ylabel(self.norm_name)
-        ax.legend()
+        import warnings
+
+        from bice.plot import plot_diagram
+
+        warnings.warn(
+            "BifurcationDiagram.plot() is deprecated and will be removed in a future release. "
+            "Use bice.plot.plot_diagram(diagram, ax) instead.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        plot_diagram(self, ax)
 
     def load_branch(self, filename: str) -> None:
         """

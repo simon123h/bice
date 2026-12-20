@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from typing import cast
 
-import numdifftools.fornberg as fornberg
 import numpy as np
 import scipy.linalg
 import scipy.sparse as sp
 import scipy.sparse.linalg as spla
 
+from bice.core.derivatives import fornberg_weights
 from bice.core.equation import Equation
 from bice.core.profiling import profile
 from bice.core.types import Array, Axes, DataDict, Matrix, RealArray
@@ -165,7 +165,7 @@ class TimePeriodicOrbitHandler(Equation):
                 pos_offsets.append(acc)
 
             offsets = np.array(neg_offsets + [0.0] + pos_offsets, dtype=np.float64)
-            weights = fornberg.fd_weights(x=offsets, x0=0.0, n=1)
+            weights = fornberg_weights(x=offsets, x0=0.0, n=1)
             stencil_cols = [(i + m) % Nt for m in range(-half_width, half_width + 1)]
 
             rows.extend([i] * len(stencil_cols))
@@ -486,19 +486,22 @@ class TimePeriodicOrbitHandler(Equation):
         """
         Plot the solutions for different timesteps.
 
+        .. deprecated::
+            Use :func:`bice.plot.plot_time_periodic_orbit` instead.
+
         Parameters
         ----------
         ax
             The matplotlib axes.
         """
-        import matplotlib.pyplot as plt
-        from cycler import cycler
+        import warnings
 
-        orbit = self.u_orbit()
-        num_plots = min(40, self.Nt)
-        cmap = plt.get_cmap("viridis")
-        ax.set_prop_cycle(cycler("color", cmap(np.linspace(0, 1, num_plots))))
-        step = max(1, self.Nt // num_plots)
-        for i in range(0, self.Nt, step):
-            self.ref_eq.u = orbit[i]
-            self.ref_eq.plot(ax)
+        from bice.plot import plot_time_periodic_orbit
+
+        warnings.warn(
+            "TimePeriodicOrbitHandler.plot() is deprecated and will be removed in a future release. "
+            "Use bice.plot.plot_time_periodic_orbit(handler, ax) instead.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        plot_time_periodic_orbit(self, ax)

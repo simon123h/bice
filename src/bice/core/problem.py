@@ -656,9 +656,8 @@ class Problem:
         """
         Plot everything to the given axes.
 
-        Axes may be given explicitly or as a list of axes, that is then expanded.
-        The plot may include the solution of the equations, the bifurcation diagram,
-        the eigenvalues and the eigenvectors.
+        .. deprecated::
+            Use :func:`bice.plot.plot_problem` instead.
 
         Parameters
         ----------
@@ -671,78 +670,16 @@ class Problem:
         eigval_ax
             Axes for plotting the eigenvalues.
         """
-        # check if any axes are given
-        if all(ax is None for ax in [sol_ax, bifdiag_ax, eigval_ax, eigvec_ax]):
-            print("Warning: no axes passed to Problem.plot(<axes>). Plotting nothing.")
-        # check if an array of axes was passed
-        if isinstance(sol_ax, np.ndarray):
-            # flatten the array and pass it to the plot function as arguments
-            self.plot(*sol_ax.flatten())
-            return
+        import warnings
 
-        # plot the solution of the equation(s)
-        if sol_ax is not None:
-            # clear the axes
-            sol_ax.clear()
-            # plot all equation's solutions
-            for eq in self.list_equations():
-                eq.plot(sol_ax)
-        # plot the bifurcation diagram
-        if bifdiag_ax is not None:
-            # clear the axes
-            bifdiag_ax.clear()
-            # plot current point
-            bifdiag_ax.plot(
-                self.get_continuation_parameter(),
-                self.norm(),
-                "x",
-                label="current point",
-                color="black",
-            )
-            # plot the rest of the bifurcation diagram
-            self.bifurcation_diagram.plot(bifdiag_ax)
-        if eigval_ax is not None:
-            # clear the axes
-            eigval_ax.clear()
-            # plot the eigenvalues, if any
-            if self.eigen_solver.latest_eigenvalues is not None:
-                ev_re = np.real(self.eigen_solver.latest_eigenvalues)
-                ev_re_n = np.ma.masked_where(ev_re > self.settings.eigval_zero_tolerance, ev_re)
-                ev_re_p = np.ma.masked_where(ev_re <= self.settings.eigval_zero_tolerance, ev_re)
-                ev_is_imag = np.ma.masked_where(
-                    np.abs(np.imag(self.eigen_solver.latest_eigenvalues)) <= self.settings.eigval_zero_tolerance,
-                    ev_re,
-                )
-                eigval_ax.plot(ev_re_n, "o", color="C0", label="Re < 0")
-                eigval_ax.plot(ev_re_p, "o", color="C1", label="Re > 0")
-                eigval_ax.plot(ev_is_imag, "x", color="black", label="complex", alpha=0.6)
-                eigval_ax.axhline(0, color="gray")
-                eigval_ax.legend()
-                eigval_ax.set_ylabel("eigenvalues")
-            if eigvec_ax is not None:
-                # clear the axes
-                eigvec_ax.clear()
-                # map the eigenvectors onto the equations and plot them
-                if self.eigen_solver.latest_eigenvectors is not None:
-                    ev = self.eigen_solver.latest_eigenvectors[0]
-                    # fix orientation of eigenvector
-                    sign = np.sign(ev.real.dot(self.u))
-                    ev *= sign if sign != 0 else 1
-                    # backup the unknowns
-                    u_old = self.u.copy()
-                    # overwrite the unknowns with the eigenvalues (or their real part
-                    # only)
-                    if not np.iscomplexobj(self.u):
-                        self.u = ev.real
-                    else:
-                        self.u = ev
-                    # the equation's own plotting method will know best how to plot it
-                    for eq in self.list_equations():
-                        eq.plot(eigvec_ax)
-                        # adjust the y-label, TODO: do this only for 1d-equations
-                        eigvec_ax.set_ylabel("first eigenvector")
-                    # reassign the correct unknowns to the problem
-                    self.u = u_old
+        from bice.plot import plot_problem
+
+        warnings.warn(
+            "Problem.plot() is deprecated and will be removed in a future release. Use bice.plot.plot_problem(problem, ...) instead.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        plot_problem(self, sol_ax=sol_ax, bifdiag_ax=bifdiag_ax, eigvec_ax=eigvec_ax, eigval_ax=eigval_ax)
 
     def generate_bifurcation_diagram(
         self,
@@ -778,9 +715,11 @@ class Problem:
             Plotting frequency (every N steps).
         """
         if ax is not None:
-            import matplotlib.pyplot as plt
+            from bice.plot import live_plot_callback
 
-            plt.ion()
+            _live_plot = live_plot_callback
+        else:
+            _live_plot = None
         # perform continuation of current branch until bounds are exceeded
         branch = self.bifurcation_diagram.active_branch
         n = 0
@@ -822,12 +761,8 @@ class Problem:
             if sol.is_bifurcation():
                 print(f"Bifurcation found! #Null-EVs: {sol.neigenvalues_crossed}")
             # plot every few steps
-            if ax is not None and plotevery is not None and (n - 1) % plotevery == 0:
-                import matplotlib.pyplot as plt
-
-                self.plot(ax)
-                plt.show(block=False)
-                plt.pause(0.0001)
+            if _live_plot is not None and plotevery is not None and (n - 1) % plotevery == 0:
+                _live_plot(self, ax)
         # return if no more recursion is allowed
         if max_recursion < 1:
             return

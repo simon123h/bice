@@ -244,33 +244,24 @@ class Equation:
         """
         Plot the solution into a matplotlib axes object.
 
+        .. deprecated::
+            Use :func:`bice.plot.plot_equation` instead.
+
         Parameters
         ----------
         ax
             The matplotlib axes to plot into.
         """
-        # check if there is spatial coordinates, otherwise generate fake coordinates
-        if hasattr(self, "x"):
-            x = getattr(self, "x")
-        else:
-            x = [np.arange(self.shape[-1])]
-        # for 1d
-        if len(x) == 1:
-            ax.set_xlabel("x")
-            ax.set_ylabel("solution u(x,t)")
-            # deal with the shape of u
-            if len(self.shape) == 1:
-                ax.plot(x[0], self.u)
-            else:
-                for n in range(self.shape[0]):
-                    ax.plot(x[0], self.u[n])
-        # for 2d
-        if len(x) == 2:
-            ax.set_xlabel("x")
-            ax.set_ylabel("y")
-            mx, my = np.meshgrid(x[0], x[1])
-            u = self.u.reshape((x[0].size, x[1].size))
-            ax.pcolormesh(mx, my, u)
+        import warnings
+
+        from bice.plot import plot_equation
+
+        warnings.warn(
+            "Equation.plot() is deprecated and will be removed in a future release. Use bice.plot.plot_equation(eq, ax) instead.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        plot_equation(self, ax)
 
 
 class EquationGroup:
