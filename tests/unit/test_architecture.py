@@ -79,3 +79,18 @@ def test_pde_and_time_steppers_are_mutually_decoupled() -> None:
 def test_measure_does_not_import_pde_or_demos() -> None:
     """Ensure bice.measure never depends on PDE discretizations or demos."""
     (archrule("measure-independent-of-pde-and-demos").match("bice.measure*").should_not_import("bice.pde*", "bice.demos*").check("bice"))
+
+
+def test_core_and_continuation_have_no_pde_or_numdifftools_deps() -> None:
+    """Ensure core and continuation never import findiff or numdifftools (and stay runtime-headless)."""
+    (
+        archrule("headless-core-and-continuation-deps")
+        .match("bice.core*", "bice.continuation*")
+        .should_not_import("findiff*", "numdifftools*")
+        .check("bice")
+    )
+
+
+def test_plot_subpackage_does_not_import_pde_or_demos() -> None:
+    """Ensure optional bice.plot stays decoupled from PDE discretizations and demos."""
+    (archrule("plot-decoupled-from-pde-and-demos").match("bice.plot*").should_not_import("bice.pde*", "bice.demos*").check("bice"))
