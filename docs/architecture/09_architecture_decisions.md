@@ -52,3 +52,15 @@
 - Add `ObservableRecorder`, `ContinuationEvent`, `EventEmitter`, `CheckpointPolicy`, and pickle-free `save_diagram`/`load_diagram` supporting HDF5 (`h5py`), Zarr (`zarr`), and zero-extra-dependency NPZ+JSON archives in `bice.core.storage`.
 - Defer `matplotlib.pyplot` and `cycler` imports into `.plot()` methods so importing `bice` stays strictly headless, and declare optional extras (`plot`, `pde`, `storage`, `sparse`, `jax`) in `pyproject.toml`.
 **Consequences**: Core `bice` remains lightweight and strictly headless at import time, supports large-scale matrix-free and external-backend solves without lock-in, and produces schema-versioned, pickle-free diagram artifacts and structured JSON events ready for both HPC checkpointing and the Phase 5 web UI.
+
+## 9.8 ADR 008: Minimal Core Dependencies, Optional `bice.plot`, and Separate Companion UI Repo
+
+**Status**: Decided
+**Context**: Even with lazy `matplotlib.pyplot` imports (ADR 007), `bice` still declared `matplotlib`, `findiff`, and `numdifftools` as required core dependencies and kept `.plot()` rendering logic inside `bice.core` and `bice.continuation`. For Phase 5, we want a genuinely headless core package suited for Jupyter notebooks, scripts, and HPC clusters, without entangling it with a web UI stack or Node toolchain.
+**Decision**:
+- Trim core `bice` dependencies in `pyproject.toml` to only `numpy` and `scipy`.
+- Replace `numdifftools.fornberg.fd_weights` with an in-tree pure-NumPy `fornberg_weights` helper in `bice.core.derivatives`, and move `findiff` to the `bice[pde]` extra.
+- Extract all Matplotlib rendering logic into the optional `bice.plot` subpackage (`bice[plot]`), leaving thin deprecated `.plot()` wrappers on `Equation`, `BifurcationDiagram`, `Problem`, and `TimePeriodicOrbitHandler` for backward compatibility.
+- Enforce these boundaries via `pytest-archon` rules in `tests/unit/test_architecture.py`.
+- Keep the upcoming Phase 5 backend and Vue 3 Composition API + TypeScript frontend in a **separate sibling repository** (e.g., `bice-ui`) consuming `bice`'s public Python API, `save_diagram()` artifacts, and `ContinuationEvent` JSON streams.
+**Consequences**: Installing bare `bice` pulls only `numpy` and `scipy`, existing scripts and Jupyter notebooks keep working seamlessly (with `DeprecationWarning` hints pointing to `bice.plot`), and this repository stays strictly focused on numerical continuation with no frontend/web-server clutter.

@@ -122,10 +122,11 @@ Enable large-scale 2D/3D PDE workflows, external ecosystem integration, and clea
 
 ---
 
-## Phase 5: Companion Web UI Suite *(Separate Package)*
+## Phase 5: Companion Web UI Suite *(Separate Repository)*
 
-Build a rich, interactive localhost web application on top of _bice_'s headless engine and persisted diagram format—without adding frontend/web-server dependencies to the core library.
+Build a rich, interactive localhost web application on top of _bice_'s headless engine and persisted diagram format—without adding frontend/web-server dependencies or tooling to the core library repository.
 
-- **Architecture**: Separate companion package/repository from day one (e.g., `bice-ui` / `bice[ui]`) built with **Vue 3 (Composition API) + TypeScript** backed by a thin local API/WebSocket server, keeping the Node/frontend toolchain and release cadence independent from the core Python solver.
-- **Stage 1 — Interactive Diagram & Solution Explorer**: Open saved HDF5/Zarr diagrams in the browser (`bice view diagram.h5`), interactively inspect bifurcation diagrams, branch trees, 1D/2D solution fields, complex eigenvalue spectra, and eigenmodes.
-- **Stage 2 — Live Continuation Studio**: Interactive run control (start/pause/reverse continuation, adjust `ds` and solver settings, trigger branch switching from clicked BP/HP/PD points, and stream live progress over WebSockets).
+- **Stage 0 — True Headless Core & Packaging Boundary *(Completed)***: Minimal core dependencies (`numpy`, `scipy` only), pure-NumPy `fornberg_weights`, extracted optional `bice.plot` subpackage with deprecated `.plot()` compatibility shims, and `pytest-archon` boundary rules.
+- **Architecture**: Separate sibling repository (e.g., `bice-ui`) containing the thin local API/WebSocket server and **Vue 3 (Composition API) + TypeScript** app, keeping Node/frontend tooling and dependencies completely out of the core Python solver repo (which stays clean for scripts, HPC, and Jupyter notebooks).
+- **Stage 1 — Interactive Diagram & Solution Explorer**: Open saved `.npz`/`.h5`/`.zarr` diagrams in the browser, interactively inspect bifurcation diagrams, multi-observables, branch trees, 1D/2D solution fields, complex eigenvalue spectra, and eigenmodes.
+- **Stage 2 — Live Continuation Studio**: Interactive run control (start/pause/reverse continuation, adjust `ds` and solver settings, trigger branch switching from clicked BP/HP/PD points, and stream live `ContinuationEvent` payloads over WebSockets).
