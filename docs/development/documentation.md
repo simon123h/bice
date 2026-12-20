@@ -1,6 +1,6 @@
 # Documentation
 
-We follow a **documentation-as-code** approach. Documentation is written in Markdown and reStructuredText and is stored in the `docs/` directory.
+We follow a **documentation-as-code** approach. Documentation is written in Markdown and is stored in the `docs/` directory.
 
 ## Tools
 

@@ -39,7 +39,7 @@ dev = [
     "myst-parser",
     "sphinxcontrib-mermaid",
     "sphinx",
-    "sphinx-rtd-theme"
+    "furo"
 ]
 
 [tool.setuptools.packages.find]
