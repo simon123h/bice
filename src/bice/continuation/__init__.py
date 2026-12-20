@@ -30,7 +30,13 @@ from .collocation import (
     gauss_legendre_collocation_matrices,
     periodic_qr_floquet_multipliers,
 )
-from .constraints import ConstraintEquation, TranslationConstraint, VolumeConstraint
+from .constraints import (
+    ConstraintEquation,
+    FreezingConstraint,
+    TranslationConstraint,
+    VolumeConstraint,
+    so2_rotation_generator,
+)
 from .continuation_steppers import NaturalContinuation, PseudoArclengthContinuation
 from .cycle_bifurcations import (
     CycleBifurcationPoint,
@@ -74,6 +80,8 @@ __all__ = [
     "ConstraintEquation",
     "VolumeConstraint",
     "TranslationConstraint",
+    "FreezingConstraint",
+    "so2_rotation_generator",
     "BifurcationConstraint",
     "BifurcationPoint",
     "compute_null_vectors",
