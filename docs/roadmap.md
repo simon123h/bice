@@ -15,7 +15,7 @@ This document outlines the strategic roadmap for evolving **_bice_** into a mode
 ```{mermaid}
 flowchart TD
     P1["Phase 1: Trustworthy Core & Decoupled Architecture (Done)"]
-    P15["Phase 1.5: Test & Benchmark Safety Net"]
+    P15["Phase 1.5: Test & Benchmark Safety Net (Done)"]
     P2["Phase 2: Codim-1 & Codim-2 Bifurcation Analysis"]
     P3["Phase 3: Periodic Orbits & Floquet Stability"]
     P4["Phase 4: Scale, Persistence & Ecosystem"]
@@ -50,7 +50,7 @@ Establish numerical correctness, solver consistency, and clean interfaces that u
 
 ---
 
-## Phase 1.5: Test & Benchmark Safety Net
+## Phase 1.5: Test & Benchmark Safety Net *(Completed)*
 
 Build high-confidence unit and analytical integration test coverage across existing modules before undertaking heavy Phase 2 and Phase 3 refactoring.
 
