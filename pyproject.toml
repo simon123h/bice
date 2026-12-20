@@ -43,7 +43,9 @@ dev = [
     "myst-parser",
     "sphinxcontrib-mermaid",
     "sphinx",
-    "furo"
+    "furo",
+    "sphinx-copybutton",
+    "sphinx-design"
 ]
 
 [tool.setuptools.packages.find]

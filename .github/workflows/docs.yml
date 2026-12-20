@@ -3,6 +3,11 @@ name: Documentation
 on:
   push:
     branches: ["main", "master"]
+  workflow_dispatch:
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true

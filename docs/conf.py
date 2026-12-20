@@ -44,7 +44,8 @@ extensions = [
     "sphinx.ext.napoleon",
     "myst_parser",
     "sphinxcontrib.mermaid",
-    # 'numpydoc'
+    "sphinx_copybutton",
+    "sphinx_design",
 ]
 
 myst_enable_extensions = [
@@ -84,10 +85,14 @@ exclude_patterns = ["_build", "Thumbs.db", ".DS_Store", "pypi-description.md"]
 #
 html_theme = "furo"
 
-# Add any paths that contain custom static files (such as style sheets) here,
-# relative to this directory. They are copied after the builtin static files,
-# so a file named "default.css" will overwrite the builtin "default.css".
-html_static_path = ["_static"]
+html_theme_options = {
+    "source_repository": "https://github.com/simon123h/bice/",
+    "source_branch": "main",
+    "source_directory": "docs/",
+    "navigation_with_keys": True,
+}
+
+html_static_path: list[str] = []
 
 
 autoclass_content = "both"
