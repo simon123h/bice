@@ -32,6 +32,19 @@ from .collocation import (
 )
 from .constraints import ConstraintEquation, TranslationConstraint, VolumeConstraint
 from .continuation_steppers import NaturalContinuation, PseudoArclengthContinuation
+from .cycle_bifurcations import (
+    CycleBifurcationPoint,
+    CycleBranch,
+    CycleCodim2Branch,
+    CycleCodim2Point,
+    CyclePoint,
+    classify_cycle_bifurcation,
+    continue_cycle_bifurcation_curve,
+    continue_periodic_orbit,
+    locate_cycle_bifurcation,
+    switch_cycle_branch_point,
+    switch_period_doubling,
+)
 from .deflation import DeflationOperator
 from .normal_forms import (
     BranchSwitchGuess,
@@ -80,6 +93,17 @@ __all__ = [
     "PeriodicOrbitSolution",
     "gauss_legendre_collocation_matrices",
     "periodic_qr_floquet_multipliers",
+    "CyclePoint",
+    "CycleBranch",
+    "CycleBifurcationPoint",
+    "CycleCodim2Point",
+    "CycleCodim2Branch",
+    "classify_cycle_bifurcation",
+    "continue_periodic_orbit",
+    "switch_period_doubling",
+    "switch_cycle_branch_point",
+    "locate_cycle_bifurcation",
+    "continue_cycle_bifurcation_curve",
     "SteadyNormalForm",
     "NonSimpleNormalForm",
     "HopfNormalForm",

@@ -17,7 +17,7 @@ flowchart TD
     P1["Phase 1: Trustworthy Core & Decoupled Architecture (Done)"]
     P15["Phase 1.5: Test & Benchmark Safety Net (Done)"]
     P2["Phase 2: Codim-1 & Codim-2 Bifurcation Analysis (Done)"]
-    P3["Phase 3: Periodic Orbits & Floquet Stability"]
+    P3["Phase 3: Periodic Orbits & Floquet Stability (Done)"]
     P4["Phase 4: Scale, Persistence & Ecosystem"]
     P5["Phase 5: Companion Web UI Suite (Vue 3 + TypeScript)"]
 
@@ -86,7 +86,7 @@ Deliver complete, reliable equilibrium bifurcation analysis matching AUTO-07p, p
 
 ---
 
-## Phase 3: Periodic Orbits & Floquet Stability
+## Phase 3: Periodic Orbits & Floquet Stability *(Completed)*
 
 Bring limit-cycle continuation and stability analysis to production quality for both ODEs and PDEs.
 
