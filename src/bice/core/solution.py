@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeAlias
 
 import numpy as np
 
 from .types import Array, Axes, DataDict, RealArray
 
 if TYPE_CHECKING:
+    from bice.core.continuation_problem import ContinuationProblemProtocol
     from bice.core.problem import Problem
+
+    ProblemLike: TypeAlias = Problem | ContinuationProblemProtocol
 
 
 class Solution:
@@ -22,7 +25,7 @@ class Solution:
     # static variable counting the total number of Solutions
     _solution_count = 0
 
-    def __init__(self, problem: Problem | None = None) -> None:
+    def __init__(self, problem: ProblemLike | None = None) -> None:
         """
         Initialize the Solution.
 
@@ -42,7 +45,7 @@ class Solution:
         self.data: DataDict = problem.save() if problem is not None else {}
 
         # safely get continuation parameter if it exists
-        if problem is not None and problem.continuation_parameter is not None:
+        if problem is not None and problem.continuation_parameter_name is not None:
             self.p: float = float(problem.get_continuation_parameter())
         else:
             self.p = 0.0

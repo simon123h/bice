@@ -1,5 +1,15 @@
 """The 'core' package contains all of bice's basic functionality."""
 
+from .continuation_problem import (
+    AttributeParameterLens,
+    ContinuationProblem,
+    ContinuationProblemProtocol,
+    MappingParameterLens,
+    ParameterLens,
+    ParameterSet,
+    ScalarParameterLens,
+    StateHistory,
+)
 from .derivatives import (
     JAXDerivativeBackend,
     color_sparsity_pattern,
@@ -24,6 +34,14 @@ from .solvers import (
 
 __all__ = [
     "Problem",
+    "ContinuationProblem",
+    "ContinuationProblemProtocol",
+    "ParameterSet",
+    "ParameterLens",
+    "ScalarParameterLens",
+    "MappingParameterLens",
+    "AttributeParameterLens",
+    "StateHistory",
     "Equation",
     "EquationGroup",
     "Solution",

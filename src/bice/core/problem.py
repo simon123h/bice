@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -16,6 +16,9 @@ from .profiling import profile
 from .solution import BifurcationDiagram, Solution
 from .solvers import EigenSolver, NewtonKrylovSolver
 from .types import Array, ArrayLike, Axes, DataDict, Matrix
+
+if TYPE_CHECKING:
+    from .continuation_problem import ParameterLens
 
 
 class Problem:
@@ -54,10 +57,9 @@ class Problem:
         self.history = ProblemHistory(self)
         #: The bifurcation diagram of the problem holds all branches and their solutions
         self.bifurcation_diagram = BifurcationDiagram()
-        #: The continuation parameter is defined by passing an object and the name of
-        #: the object's attribute that corresponds to the continuation parameter as a
-        #: tuple
-        self.continuation_parameter: tuple[object, str] | None = None
+        #: The continuation parameter is defined either by a ParameterLens or by
+        #: passing an (object, attribute_name) tuple
+        self.continuation_parameter: tuple[object, str] | ParameterLens | None = None
 
     @property
     def ndofs(self) -> int:
@@ -261,16 +263,17 @@ class Problem:
         # make sure the bifurcation diagram is up to date
         # TODO: this could be encapsulated within the BifurcationDiagram class or
         # somewhere else
+        param_name = self.continuation_parameter_name
         if self.bifurcation_diagram.parameter_name is None:
-            self.bifurcation_diagram.parameter_name = self.continuation_parameter[1]
-        elif self.bifurcation_diagram.parameter_name != self.continuation_parameter[1]:
+            self.bifurcation_diagram.parameter_name = param_name
+        elif self.bifurcation_diagram.parameter_name != param_name:
             print(
-                "Warning: continuation parameter changed from"
-                "{self.bifurcation_diagram.parameter_name:s} to "
-                "{self.continuation_parameter[1]:s}!"
+                f"Warning: continuation parameter changed from "
+                f"{self.bifurcation_diagram.parameter_name} to {param_name}! "
                 "Will generate a new bifurcation diagram!"
             )
             self.bifurcation_diagram = BifurcationDiagram()
+            self.bifurcation_diagram.parameter_name = param_name
         # get the current branch in the bifurcation diagram
         branch = self.bifurcation_diagram.active_branch
         # add the solution to the branch
@@ -306,6 +309,22 @@ class Problem:
             self.u = u_old
             self.set_continuation_parameter(p_old)
 
+    @property
+    def continuation_parameter_name(self) -> str | None:
+        """
+        Return the name of the active continuation parameter, if set.
+
+        Returns
+        -------
+        str or None
+            Parameter name.
+        """
+        if self.continuation_parameter is None:
+            return None
+        if isinstance(self.continuation_parameter, tuple):
+            return self.continuation_parameter[1]
+        return self.continuation_parameter.name
+
     def get_continuation_parameter(self) -> float:
         """
         Return the value of the continuation parameter.
@@ -317,9 +336,10 @@ class Problem:
         """
         # make sure the continuation parameter is set
         assert self.continuation_parameter is not None
-        # get the value using the builtin 'getattr'
-        obj, attr_name = self.continuation_parameter
-        return float(getattr(obj, attr_name))
+        if isinstance(self.continuation_parameter, tuple):
+            obj, attr_name = self.continuation_parameter
+            return float(getattr(obj, attr_name))
+        return float(self.continuation_parameter.get(self))
 
     def set_continuation_parameter(self, val: float | np.floating) -> None:
         """
@@ -332,9 +352,11 @@ class Problem:
         """
         # make sure the continuation parameter is set
         assert self.continuation_parameter is not None
-        # assign the new value using the builtin 'setattr'
-        obj, attr_name = self.continuation_parameter
-        setattr(obj, attr_name, float(val))
+        if isinstance(self.continuation_parameter, tuple):
+            obj, attr_name = self.continuation_parameter
+            setattr(obj, attr_name, float(val))
+        else:
+            self.continuation_parameter.set(self, float(val))
 
     def locate_bifurcation(
         self,
@@ -426,7 +448,7 @@ class Problem:
         eigenvector
             The eigenvector to use for the constraint.
         """
-        assert self.continuation_parameter is not None
+        assert isinstance(self.continuation_parameter, tuple)
         # TODO: does not yet work!
         # make sure it is real, if self.u is real
         if not np.iscomplexobj(self.u):

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, TypeAlias, cast
 
 import numpy as np
 import scipy.sparse as sp
@@ -12,7 +12,10 @@ from bice.core.solvers import BorderedLinearSolver, KellerBorderedLinearSolver
 from bice.core.types import Array, Matrix
 
 if TYPE_CHECKING:
+    from bice.core.continuation_problem import ContinuationProblemProtocol
     from bice.core.problem import Problem
+
+    ProblemLike: TypeAlias = Problem | ContinuationProblemProtocol
 
 
 class ContinuationStepper:
@@ -34,7 +37,7 @@ class ContinuationStepper:
         #: continuation step size
         self.ds = ds
 
-    def step(self, problem: Problem) -> None:
+    def step(self, problem: ProblemLike) -> None:
         """
         Perform a continuation step on a problem.
 
@@ -67,7 +70,7 @@ class NaturalContinuation(ContinuationStepper):
     by a fixed step size, and the new solution is found using Newton's method.
     """
 
-    def step(self, problem: Problem) -> None:
+    def step(self, problem: ProblemLike) -> None:
         """
         Perform a natural continuation step on a problem.
 
@@ -133,7 +136,7 @@ class PseudoArclengthContinuation(ContinuationStepper):
         #: bordered linear solver for the (N + 1) x (N + 1) augmented Newton system
         self.bordered_solver: BorderedLinearSolver = KellerBorderedLinearSolver()
 
-    def _compute_drhs_dp(self, problem: Problem, u: Array, p: float) -> Array:
+    def _compute_drhs_dp(self, problem: ProblemLike, u: Array, p: float) -> Array:
         """
         Compute the parameter derivative d(rhs)/dp at ``(u, p)``.
 
@@ -157,7 +160,7 @@ class PseudoArclengthContinuation(ContinuationStepper):
         return cast(Array, (rhs_2 - rhs_1) / (2.0 * eps))
 
     @profile
-    def step(self, problem: Problem) -> None:
+    def step(self, problem: ProblemLike) -> None:
         """
         Perform a pseudo-arclength continuation step on a problem.
 

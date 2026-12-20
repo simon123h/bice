@@ -11,11 +11,15 @@ from . import time_steppers
 from .core import (
     BifurcationDiagram,
     Branch,
+    ContinuationProblem,
+    ContinuationProblemProtocol,
     EigenSolver,
     Equation,
     EquationGroup,
     MyNewtonSolver,
     NewtonSolver,
+    ParameterLens,
+    ParameterSet,
     Problem,
     Profiler,
     Solution,
@@ -24,6 +28,10 @@ from .core import (
 
 __all__ = [
     "Problem",
+    "ContinuationProblem",
+    "ContinuationProblemProtocol",
+    "ParameterSet",
+    "ParameterLens",
     "Equation",
     "EquationGroup",
     "Solution",
