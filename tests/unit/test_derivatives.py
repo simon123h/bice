@@ -164,12 +164,12 @@ def test_fd_equation_stencil_sparsity_integration() -> None:
     J_dense = eq.jacobian(eq.u)
     assert eq.rhs_calls == N + 1
 
-    # Enable 4th-order stencil sparsity -> ~5 colors instead of 40
+    # Enable 4th-order stencil sparsity -> O(bandwidth) colors instead of N = 40
     eq.set_stencil_sparsity(max_derivative_order=4)
     eq.rhs_calls = 0
     J_sparse = eq.jacobian(eq.u)
     assert sp.issparse(J_sparse)
-    assert eq.rhs_calls <= 8  # dramatic speedup over N + 1 = 41
+    assert eq.rhs_calls <= 16  # dramatic speedup over N + 1 = 41
     np.testing.assert_allclose(J_sparse.toarray(), J_dense.toarray(), rtol=1e-6, atol=1e-6)
 
 

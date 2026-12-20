@@ -40,7 +40,7 @@ def color_sparsity_pattern(sparsity: Matrix) -> np.ndarray[Any, np.dtype[np.intp
     S = sp.csc_matrix(sparsity)
     S.eliminate_zeros()
     # Replace entries with 1 so S^T @ S encodes structural column conflicts
-    S_bin = sp.csc_matrix((np.ones(S.nnz, dtype=np.int8), S.indices, S.indptr), shape=S.shape)
+    S_bin = sp.csc_matrix((np.ones(S.nnz, dtype=np.int32), S.indices, S.indptr), shape=S.shape)
     adj = (S_bin.T @ S_bin).tocsr()
 
     n = S.shape[1]
