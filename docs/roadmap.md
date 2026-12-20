@@ -114,8 +114,10 @@ Enable large-scale 2D/3D PDE workflows, external ecosystem integration, and clea
   - User-defined multi-observable recorders replacing single scalar `norm()`.
   - Configurable checkpointing, structured step-event hooks, and disk-backed serialization (HDF5 / Zarr + JSON metadata) enabling both HPC workflows and external UI consumption.
   - Decouple/optionalize `matplotlib` plotting from the headless core; keep `core`, `pde`, and `time_steppers` in the single `bice` package (guarded by `pytest-archon` boundary tests) and expose `bice[pde]` / `bice[plot]` as optional extras rather than separate PyPI packages.
-- **Ecosystem & Benchmarks**:
-  - Pluggable adapter guides and examples for external discretizations (**FEniCSx**, **Firedrake**, **scikit-fem**, **Dedalus**), time integrators (**SciPy**, **Diffrax**), and AD (**JAX**).
+- **Ecosystem, Demos & Test Coverage**:
+  - Pluggable adapter guides and runnable interoperability demos/tests for external discretizations (**FEniCSx**, **Firedrake**, **scikit-fem**, **Dedalus**, `findiff`), time integrators (**SciPy**, **Diffrax**), and AD (**JAX**).
+  - Broad mathematical feature integration tests covering codim-1/codim-2 singularities (CP, BT, GH, ZH, HH), normal forms, automatic branch switching, and periodic-orbit collocation/shooting/Floquet bifurcations (LPC, PD, BPC, NS).
+  - Executable headless smoke tests in CI for `src/bice/demos/` to prevent demo rot.
   - Verified benchmark gallery reproducing canonical literature results (1D/2D Swift-Hohenberg snaking & hexagons, 1D/2D Brusselator Turing/Hopf, FitzHugh-Nagumo traveling waves, Cahn-Hilliard / Thin-Film with constraints, Lorenz / Hodgkin-Huxley periodic orbits & codim-2 diagrams).
 
 ---
