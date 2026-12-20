@@ -135,6 +135,12 @@ class PseudoArclengthContinuation(ContinuationStepper):
         self.fd_epsilon = 1e-6
         #: bordered linear solver for the (N + 1) x (N + 1) augmented Newton system
         self.bordered_solver: BorderedLinearSolver = KellerBorderedLinearSolver()
+        #: most recent unit tangent vector [t_u, t_p] along the branch
+        self.latest_tangent: Array | None = None
+
+    def factory_reset(self) -> None:
+        """Reset cached tangent when starting a new branch."""
+        self.latest_tangent = None
 
     def _compute_drhs_dp(self, problem: ProblemLike, u: Array, p: float) -> Array:
         """
@@ -261,6 +267,13 @@ class PseudoArclengthContinuation(ContinuationStepper):
         if converged:
             problem.u = u
             problem.set_continuation_parameter(p)
+            # Store unit secant tangent of this accepted step (signed in continuation direction)
+            step_vec = np.append(u - u_old, p - p_old)
+            step_norm_total = float(np.linalg.norm(step_vec))
+            if step_norm_total > 0.0:
+                self.latest_tangent = step_vec / (step_norm_total * np.sign(self.ds))
+            else:
+                self.latest_tangent = tangent.copy()
         else:
             # reset to old values
             problem.u = u_old

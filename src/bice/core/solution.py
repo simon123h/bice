@@ -56,6 +56,12 @@ class Solution:
         self.nunstable_eigenvalues: int | None = None
         #: number of true positive and imaginary eigenvalues
         self.nunstable_imaginary_eigenvalues: int | None = None
+        #: parameter component t_p of the continuation tangent (used for LP vs BP classification)
+        self.tangent_p: float | None = None
+        if problem is not None:
+            latest_t = getattr(problem.continuation_stepper, "latest_tangent", None)
+            if latest_t is not None and len(latest_t) > 0:
+                self.tangent_p = float(latest_t[-1])
         #: optional reference to the corresponding branch
         self.branch: Branch | None = None
         # cache for the bifurcation type
@@ -169,23 +175,39 @@ class Solution:
             return self._bifurcation_type
         # check for number of eigenvalues that crossed zero
         nev_crossed = self.neigenvalues_crossed
-        # if unknown or no eigenvalues crossed zero, the point is no bifurcation
-        if nev_crossed is None or nev_crossed == 0:
-            self._bifurcation_type = ""
+        prev_sol = self.get_neighboring_solution(-1)
+        has_tangent = self.tangent_p is not None and prev_sol is not None and prev_sol.tangent_p is not None
+        tangent_flipped = bool(
+            has_tangent
+            and self.tangent_p is not None
+            and prev_sol is not None
+            and prev_sol.tangent_p is not None
+            and self.tangent_p * prev_sol.tangent_p < 0.0
+        )
+
+        # Even if eigenvalues were not computed, a sign change in t_p indicates a Fold (LP)
+        if nev_crossed is None:
+            self._bifurcation_type = "LP" if tangent_flipped else ""
             return self._bifurcation_type
-        # otherwise it is some kind of bifurcation point (BP)
-        # self._bifurcation_type = "BP"
-        # use +/- signs corresponding to their null-eigenvalues as type for
-        # regular bifurcations
+
+        if nev_crossed == 0:
+            self._bifurcation_type = "LP" if tangent_flipped else ""
+            return self._bifurcation_type
+
+        # Check for Hopf bifurcations by number of complex-conjugate eigenvalues crossing
+        nev_imag_crossed = self.nimaginary_eigenvalues_crossed
+        if nev_imag_crossed is not None and abs(nev_imag_crossed) >= 2:
+            self._bifurcation_type = "HP"
+            return self._bifurcation_type
+
+        # Distinguish Fold (LP) vs Branch Point (BP) when tangent info is available
+        if has_tangent:
+            self._bifurcation_type = "LP" if (abs(nev_crossed) == 1 and tangent_flipped) else "BP"
+            return self._bifurcation_type
+
+        # Legacy fallback when no tangent info was attached
         n = nev_crossed
         self._bifurcation_type = "+" * n if n > 0 else "-" * (-n)
-        # check for Hopf bifurcations by number of imaginary eigenvalues that
-        # crossed zero
-        nev_imag_crossed = self.nimaginary_eigenvalues_crossed
-        # if it is not unknown or zero or one, this must be a Hopf point
-        if nev_imag_crossed not in [None, 0, 1]:
-            self._bifurcation_type = "HP"
-        # return type
         return self._bifurcation_type
 
     def get_neighboring_solution(self, distance: int) -> Solution | None:

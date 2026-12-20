@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 import numpy as np
 import scipy.linalg
@@ -333,34 +333,118 @@ class NewtonKrylovSolver(AbstractNewtonSolver):
 
 class EigenSolver:
     """
-    A wrapper to the powerful iterative Eigensolver ARPACK.
+    Eigensolver for standard and generalized eigenproblems ``A x = lambda M x``.
 
-    Finds eigenvalues and eigenvectors of an eigenproblem.
+    Supports direct dense solving for small systems and three iterative ARPACK
+    strategies for large sparse systems:
+
+    - ``"shift_invert"``: shift-invert ARPACK around ``self.shift`` (fast for
+      steady bifurcations near ``sigma = 0``).
+    - ``"cayley"``: symmetric/generalized Cayley transform
+      ``(A - sigma M)^{-1} (A - mu M)`` which maps the entire right half-plane
+      outside the unit circle (reliably captures high-frequency Hopf pairs and
+      unstable modes missed by ``sigma = 0`` shift-invert, while mapping
+      infinite DAE eigenvalues to ``theta = 1`` for clean filtering).
+    - ``"multi_shift"``: merges and deduplicates shift-invert spectra across
+      multiple complex or real shifts in ``self.shifts``.
     """
 
     def __init__(self) -> None:
         """Initialize the EigenSolver."""
-        #: The shift used for the shift-invert method in the iterative eigensolver.
-        #: If shift != None, the eigensolver will find the eigenvalues near the
-        #: value of the shift first
-        self.shift = 0.0
+        #: Iterative eigensolver strategy: "shift_invert", "cayley", or "multi_shift"
+        self.method: Literal["shift_invert", "cayley", "multi_shift"] = "shift_invert"
+        #: Shift used for shift-invert mode
+        self.shift: float | complex = 0.0
+        #: Positive pole sigma > 0 for Cayley transform (A - sigma M)^-1 (A - mu M)
+        self.cayley_sigma: float = 1.0
+        #: Negative shift mu < 0 for Cayley transform
+        self.cayley_mu: float = -1.0
+        #: List of shifts used when method == "multi_shift"
+        self.shifts: list[float | complex] = [0.0]
+        #: Use a deterministic starting vector v0 for reproducible ARPACK results
+        self.deterministic_v0: bool = True
+        #: Threshold above which finite eigenvalues are treated as spurious DAE infinities
+        self.max_eigenvalue_magnitude: float = 1e10
         #: results of the latest eigenvalue computation
         self.latest_eigenvalues: Array | None = None
         #: results of the latest eigenvector computation
         self.latest_eigenvectors: Array | None = None
         #: convergence tolerance of the eigensolver
-        self.tol = 1e-8
+        self.tol: float = 1e-8
+
+    def _starting_vector(self, n: int) -> Array | None:
+        """Return a deterministic non-symmetric starting vector for ARPACK."""
+        if not self.deterministic_v0:
+            return None
+        # Non-symmetric deterministic vector overlaps both even and odd modes
+        return np.asarray(1.0 + 0.3 * np.cos(0.7 * np.arange(n, dtype=np.float64)), dtype=np.float64)
+
+    def _solve_cayley(self, A: Matrix, M: Matrix | None, k: int) -> tuple[Array, Array]:
+        """Compute rightmost eigenvalues via the Cayley transform (A - sigma M)^{-1} (A - mu M)."""
+        N = A.shape[0]
+        A_csc = sp.csc_matrix(A)
+        M_csc = sp.eye(N, format="csc") if M is None else sp.csc_matrix(M)
+
+        sigma = self.cayley_sigma
+        mu = self.cayley_mu
+        if sigma <= mu:
+            raise ValueError(f"Cayley transform requires cayley_sigma ({sigma}) > cayley_mu ({mu}).")
+
+        lhs_lu = spla.splu(sp.csc_matrix(A_csc - sigma * M_csc))
+        rhs_mat = sp.csc_matrix(A_csc - mu * M_csc)
+
+        def matvec(v: Array) -> Array:
+            return np.asarray(lhs_lu.solve(rhs_mat.dot(v)))
+
+        cayley_op = spla.LinearOperator(shape=(N, N), matvec=matvec, dtype=np.float64)
+
+        # Count zero rows of M (algebraic DAE constraints map to theta = 1) so we request enough modes
+        M_csr = sp.csr_matrix(M_csc)
+        n_dae = int(np.sum(np.diff(M_csr.indptr) == 0))
+        k_req = min(k + n_dae + 2, N - 2)
+        if k_req < 1:
+            A_dense = A_csc.toarray()
+            M_dense = M_csc.toarray()
+            evals, evecs = scipy.linalg.eig(A_dense, M_dense)
+            return np.asarray(evals), np.asarray(evecs)
+
+        thetas, evecs = spla.eigs(cayley_op, k=k_req, which="LM", tol=self.tol, v0=self._starting_vector(N))
+        # Filter out infinite eigenvalues (theta == 1)
+        valid = np.abs(thetas - 1.0) > 1e-8
+        thetas = thetas[valid]
+        evecs = evecs[:, valid]
+        evals = (sigma * thetas - mu) / (thetas - 1.0)
+        return np.asarray(evals), np.asarray(evecs)
+
+    def _solve_multi_shift(self, A: Matrix, M: Matrix | None, k: int) -> tuple[Array, Array]:
+        """Compute eigenvalues across multiple shifts and deduplicate by tolerance."""
+        N = A.shape[0]
+        v0 = self._starting_vector(N)
+        all_evals: list[complex] = []
+        all_evecs: list[Array] = []
+        shifts = self.shifts if self.shifts else [self.shift]
+        k_per_shift = min(k, N - 2)
+        for s in shifts:
+            ev, vec = spla.eigs(A, k=k_per_shift, M=M, sigma=s, which="LM", tol=self.tol, v0=v0)
+            for lam, v in zip(ev, vec.T):
+                if not np.isfinite(lam) or abs(lam) > self.max_eigenvalue_magnitude:
+                    continue
+                # Deduplicate eigenvalues found by overlapping shifts
+                if any(abs(lam - existing) < 1e-5 * max(1.0, abs(lam)) for existing in all_evals):
+                    continue
+                all_evals.append(complex(lam))
+                all_evecs.append(np.asarray(v))
+        if not all_evals:
+            return np.array([], dtype=np.complex128), np.zeros((N, 0), dtype=np.complex128)
+        return np.asarray(all_evals), np.column_stack(all_evecs)
 
     def solve(self, A: Matrix, M: Matrix | None = None, k: int | None = None) -> tuple[Array, Array]:
         """
-        Solve the eigenproblem A*x = v*x for the eigenvalues v and the eigenvectors x.
+        Solve the eigenproblem ``A x = lambda M x`` (or ``A x = lambda x`` if ``M is None``).
 
-        If an unsigned integer `k` is given, the iterative eigensolver ARPACK will
-        calculate the k first eigenvalues sorted by the largest real part. Otherwise
-        a direct eigensolver will be used to calculate all eigenvalues.
-
-        If a mass matrix `M` is given, the generalized eigenvalue A*x = v*M*x will
-        be solved.
+        When ``k is None`` or ``k >= N - 1``, uses a direct dense solver for all
+        eigenvalues. Otherwise uses ARPACK according to ``self.method``
+        (``"shift_invert"``, ``"cayley"``, or ``"multi_shift"``).
 
         Parameters
         ----------
@@ -374,40 +458,34 @@ class EigenSolver:
         Returns
         -------
         tuple[Array, Array]
-            A tuple containing (eigenvalues, eigenvectors).
+            A tuple containing ``(eigenvalues, eigenvectors)`` sorted by
+            descending real part, with eigenvectors stored row-wise.
         """
-        # number of degrees of freedom
         N = A.shape[0]
-        if k is None or (k is not None and k >= N - 1):
-            # if no number of values was specified, use a direct eigensolver for
-            # computing all eigenvalues
+        if k is None or k >= N - 1:
             A_dense = A.toarray() if isinstance(A, sp.spmatrix) else np.asarray(A)
             M_dense = M.toarray() if isinstance(M, sp.spmatrix) else np.asarray(M) if M is not None else None
 
-            # Ensure we have proper numeric dtypes, not object arrays
             A_dense = A_dense.astype(np.float64) if A_dense.dtype == object else A_dense
             if M_dense is not None:
                 M_dense = M_dense.astype(np.float64) if M_dense.dtype == object else M_dense
 
             eigenvalues, eigenvectors = scipy.linalg.eig(A_dense, M_dense)
+        elif self.method == "cayley":
+            eigenvalues, eigenvectors = self._solve_cayley(A, M, k)
+        elif self.method == "multi_shift":
+            eigenvalues, eigenvectors = self._solve_multi_shift(A, M, k)
         else:
-            # else: compute only the largest k eigenvalues with an iterative eigensolver
-            # this iterative eigensolver relies on ARPACK (Arnoldi method)
-            # A: matrix of which we compute the eigenvalues
-            # k: number of eigenvalues to compute in iterative method
-            # M: mass matrix for generized eigenproblem A*x=w*M*x
-            # which: order of eigenvalues to compute ('LM' = largest magnitude is
-            # default and the fastest)
-            # sigma: Find eigenvalues near sigma using shift-invert mode.
-            # v0: Starting vector for iteration. Default: random.
-            #     This may not be deterministic, since it is random! For this reason,
-            #     pde2path uses a [1,...,1]-vector
-            # For more info, see the documentation:
-            # https://docs.scipy.org/doc/scipy/reference/generated/sp.linalg.eigs.html
-            eigenvalues, eigenvectors = sp.linalg.eigs(A, k=k, M=M, sigma=self.shift, which="LM", tol=self.tol)
-        # sort by largest eigenvalue (largest real part) and filter infinite eigenvalues
-        idx = np.argsort(eigenvalues)[::-1]
-        idx = idx[np.isfinite(eigenvalues[idx])]
+            v0 = self._starting_vector(N)
+            eigenvalues, eigenvectors = spla.eigs(A, k=k, M=M, sigma=self.shift, which="LM", tol=self.tol, v0=v0)
+
+        # Filter infinite / spurious DAE eigenvalues and sort by descending real part
+        finite_mask = np.isfinite(eigenvalues) & (np.abs(eigenvalues) < self.max_eigenvalue_magnitude)
+        eigenvalues = np.asarray(eigenvalues[finite_mask])
+        eigenvectors = np.asarray(eigenvectors[:, finite_mask])
+        idx = np.argsort(eigenvalues.real)[::-1]
+        if k is not None and len(idx) > k:
+            idx = idx[:k]
         # store and return
         self.latest_eigenvalues = np.asarray(eigenvalues[idx])
         self.latest_eigenvectors = np.asarray(eigenvectors.T[idx])
