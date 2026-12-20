@@ -46,6 +46,13 @@ from .normal_forms import (
     switch_non_simple_branches,
     switch_steady_branch,
 )
+from .shooting import (
+    HarmonicBalanceProblem,
+    MultipleShootingProblem,
+    ScipyIntegrator,
+    TimeIntegratorProtocol,
+    fourier_diff_matrix,
+)
 from .timeperiodic import TimePeriodicOrbitHandler
 
 __all__ = [
@@ -84,6 +91,11 @@ __all__ = [
     "switch_steady_branch",
     "switch_non_simple_branches",
     "switch_hopf_branch",
+    "TimeIntegratorProtocol",
+    "ScipyIntegrator",
+    "MultipleShootingProblem",
+    "HarmonicBalanceProblem",
+    "fourier_diff_matrix",
     "DeflationOperator",
     "TimePeriodicOrbitHandler",
 ]
