@@ -110,7 +110,7 @@ class BifurcationConstraint(Equation):
         """
         # if the constraint is disabled, no Jacobian will be calculated
         if self.__disabled:
-            return 0
+            return sp.csr_matrix((u.size, u.size))
         # pass Jacobian calculation to the FD method of the parent Equation class
         # NOTE: this is what takes so long, since it evaluates the rhs 2N+1 times
         #       and the rhs evaluates the original Jacobian... :-/

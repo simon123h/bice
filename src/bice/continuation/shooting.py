@@ -413,7 +413,7 @@ class HarmonicBalanceProblem:
     def fourier_coefficients(self, U: Array) -> Array:
         """Return the ``rfft`` harmonic coefficients of shape ``(n_harmonics + 1, N)``."""
         samples, _ = self.unpack_orbit(U)
-        return cast(Array, np.fft.rfft(samples, axis=0) / self.Nt)
+        return cast(Array, np.fft.rfft(np.asarray(samples, dtype=np.float64), axis=0) / self.Nt)
 
     def update_phase_reference(self, U: Array) -> None:
         """Update integral phase-condition reference orbit and spectral derivative."""
