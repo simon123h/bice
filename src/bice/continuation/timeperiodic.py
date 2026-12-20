@@ -4,13 +4,11 @@ from __future__ import annotations
 
 from typing import cast
 
-import matplotlib.pyplot as plt
 import numdifftools.fornberg as fornberg
 import numpy as np
 import scipy.linalg
 import scipy.sparse as sp
 import scipy.sparse.linalg as spla
-from cycler import cycler
 
 from bice.core.equation import Equation
 from bice.core.profiling import profile
@@ -493,6 +491,9 @@ class TimePeriodicOrbitHandler(Equation):
         ax
             The matplotlib axes.
         """
+        import matplotlib.pyplot as plt
+        from cycler import cycler
+
         orbit = self.u_orbit()
         num_plots = min(40, self.Nt)
         cmap = plt.get_cmap("viridis")

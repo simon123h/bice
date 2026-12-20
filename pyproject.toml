@@ -29,6 +29,19 @@ dependencies = [
 "Homepage" = "https://github.com/simon123h/bice"
 
 [project.optional-dependencies]
+plot = [
+    "matplotlib",
+]
+pde = [
+    "findiff",
+]
+storage = [
+    "h5py",
+    "zarr",
+]
+sparse = [
+    "scikit-umfpack",
+]
 jax = [
     "jax",
     "jaxlib",

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, cast
 
-import matplotlib.pyplot as plt
 import numpy as np
 
 from bice.continuation import PseudoArclengthContinuation
@@ -779,6 +778,8 @@ class Problem:
             Plotting frequency (every N steps).
         """
         if ax is not None:
+            import matplotlib.pyplot as plt
+
             plt.ion()
         # perform continuation of current branch until bounds are exceeded
         branch = self.bifurcation_diagram.active_branch
@@ -822,6 +823,8 @@ class Problem:
                 print(f"Bifurcation found! #Null-EVs: {sol.neigenvalues_crossed}")
             # plot every few steps
             if ax is not None and plotevery is not None and (n - 1) % plotevery == 0:
+                import matplotlib.pyplot as plt
+
                 self.plot(ax)
                 plt.show(block=False)
                 plt.pause(0.0001)
