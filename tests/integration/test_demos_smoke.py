@@ -9,6 +9,7 @@ import pytest
 
 from bice import load_diagram
 from bice.demos.fitzhugh_nagumo_hopf import run_demo as run_fhn_demo
+from bice.demos.interop_brusselator_pde import run_demo as run_brusselator_demo
 from bice.demos.interop_matrix_free_krylov import run_demo as run_krylov_demo
 from bice.demos.lorenz_periodic_orbit import run_demo as run_lorenz_demo
 
@@ -52,3 +53,18 @@ def test_matrix_free_krylov_bratu_demo(tmp_path: Path) -> None:
     assert len(loaded.active_branch.solutions) == 3
     assert loaded.active_branch.solutions[-1].data["u"].shape == (24,)
     assert "l2_norm" in loaded.active_branch.solutions[-1].observables
+
+
+def test_brusselator_external_sparse_pde_demo(tmp_path: Path) -> None:
+    """Verify 1D Brusselator PDE external-sparse Hopf localization, curve continuation, and storage."""
+    out = tmp_path / "brusselator_hopf.npz"
+    res = run_brusselator_demo(save_path=out)
+    assert 4.9 < res["hopf_b"] < 5.5
+    assert res["hopf_omega"] > 1.0
+    assert np.isfinite(res["first_lyapunov"])
+    assert res["n_curve_points"] >= 4
+    assert res["n_events"] == res["n_curve_points"]
+
+    loaded = load_diagram(out)
+    assert len(loaded.active_branch.solutions) == res["n_curve_points"]
+    assert "omega" in loaded.active_branch.solutions[0].observables

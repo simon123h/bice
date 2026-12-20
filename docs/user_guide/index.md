@@ -6,4 +6,5 @@ Guides for getting started with `bice`, setting up continuation problems, and ex
 :maxdepth: 2
 
 quickstart
+external_ecosystem
 ```
