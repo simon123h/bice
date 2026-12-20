@@ -10,6 +10,7 @@ import numpy as np
 import scipy.linalg
 import scipy.sparse as sp
 import scipy.sparse.linalg as spla
+from cycler import cycler
 
 from bice.core.equation import Equation
 from bice.core.profiling import profile
@@ -495,7 +496,7 @@ class TimePeriodicOrbitHandler(Equation):
         orbit = self.u_orbit()
         num_plots = min(40, self.Nt)
         cmap = plt.get_cmap("viridis")
-        ax.set_prop_cycle(plt.cycler("color", cmap(np.linspace(0, 1, num_plots))))
+        ax.set_prop_cycle(cycler("color", cmap(np.linspace(0, 1, num_plots))))
         step = max(1, self.Nt // num_plots)
         for i in range(0, self.Nt, step):
             self.ref_eq.u = orbit[i]

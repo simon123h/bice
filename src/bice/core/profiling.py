@@ -3,7 +3,6 @@
 import time
 from collections.abc import Callable
 from functools import wraps
-from typing import Any
 
 
 class MethodProfile:
@@ -153,7 +152,7 @@ class Profiler:
         Profiler.__root_profile.print_stats(total_time, nested=nested)
 
 
-def profile(method: Callable) -> Callable:
+def profile[**P, R](method: Callable[P, R]) -> Callable[P, R]:
     """
     Decorate a function to trigger profiling of its execution time.
 
@@ -169,7 +168,7 @@ def profile(method: Callable) -> Callable:
     """
 
     @wraps(method)
-    def do_profile(*args: Any, **kw: Any) -> Any:
+    def do_profile(*args: P.args, **kw: P.kwargs) -> R:
         # if profiling is turned off: do nothing but execute the method
         if not Profiler.is_active():
             return method(*args, **kw)

@@ -200,7 +200,7 @@ class ImplicitEuler(TimeStepper):
 
         def J(u: Array) -> Matrix:
             # Jacobian of the system
-            return cast(Matrix, problem.jacobian(u) - M / self.dt)
+            return problem.jacobian(u) - M / self.dt
 
         # solve it with a Newton solver
         problem.u = problem.newton_solver.solve(f, u_old, J)

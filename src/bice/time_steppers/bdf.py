@@ -144,7 +144,7 @@ class BDF(TimeStepper):
 
         def f(t: float, u: Array) -> Array:
             self.problem.time = t
-            rhs_val = cast(Array, self.problem.rhs(u))
+            rhs_val = self.problem.rhs(u)
             if not use_mass_inv:
                 return rhs_val
             return solve_mass_matrix(M, rhs_val, name)

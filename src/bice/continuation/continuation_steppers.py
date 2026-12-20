@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, TypeAlias, cast
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 import scipy.sparse as sp
@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from bice.core.continuation_problem import ContinuationProblemProtocol
     from bice.core.problem import Problem
 
-    ProblemLike: TypeAlias = Problem | ContinuationProblemProtocol
+    type ProblemLike = Problem | ContinuationProblemProtocol
 
 
 class ContinuationStepper:

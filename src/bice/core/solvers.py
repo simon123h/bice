@@ -123,7 +123,7 @@ class MyNewtonSolver(AbstractNewtonSolver):
         self,
         f: Callable[[Array], Array],
         u0: Array,
-        jac: Callable[[Array], Matrix],
+        jac: Callable[[Array], Matrix] | None = None,
     ) -> Array:
         """
         Solve the system using a custom Newton iteration.
@@ -141,6 +141,8 @@ class MyNewtonSolver(AbstractNewtonSolver):
         -------
         The solution vector.
         """
+        if jac is None:
+            raise ValueError("MyNewtonSolver requires a Jacobian callable")
         self._iteration_count = 0
         u = u0.copy()
         err: float = 0.0
@@ -559,13 +561,13 @@ class KellerBorderedLinearSolver(BorderedLinearSolver):
 
             schur = float(d - np.dot(c, v))
             if not np.isfinite(schur) or abs(schur) < 1e-14:
-                return cast(tuple[Array, float], self._fallback.solve(J, b, c, d, f, g))
+                return self._fallback.solve(J, b, c, d, f, g)
 
             y = float((g - np.dot(c, w)) / schur)
             x = cast(Array, w - y * v)
 
             if not (np.all(np.isfinite(x)) and np.isfinite(y)):
-                return cast(tuple[Array, float], self._fallback.solve(J, b, c, d, f, g))
+                return self._fallback.solve(J, b, c, d, f, g)
 
             # Verify residual; near a fold point J can be nearly singular so fall back if inaccurate
             res_top = f - (J.dot(x) + b * y)
@@ -573,8 +575,8 @@ class KellerBorderedLinearSolver(BorderedLinearSolver):
             res_norm = max(float(np.max(np.abs(res_top))) if res_top.size > 0 else 0.0, abs(res_bot))
             rhs_scale = max(float(np.max(np.abs(f))) if f.size > 0 else 0.0, abs(g), 1.0)
             if res_norm > self.residual_tol * rhs_scale:
-                return cast(tuple[Array, float], self._fallback.solve(J, b, c, d, f, g))
+                return self._fallback.solve(J, b, c, d, f, g)
 
             return (x, y)
         except (RuntimeError, np.linalg.LinAlgError):
-            return cast(tuple[Array, float], self._fallback.solve(J, b, c, d, f, g))
+            return self._fallback.solve(J, b, c, d, f, g)
