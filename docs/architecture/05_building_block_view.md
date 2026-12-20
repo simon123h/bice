@@ -4,7 +4,7 @@
 
 The core system is decomposed into several packages:
 
-```{mermaid}
+```mermaid
 classDiagram
     class Problem {
         +Equation eq
