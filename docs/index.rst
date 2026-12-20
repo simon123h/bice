@@ -10,6 +10,7 @@ Welcome to bice's documentation!
    :maxdepth: 2
    :caption: Contents:
 
+   roadmap
    source/modules
    architecture/index
    development/index
