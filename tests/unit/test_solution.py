@@ -1,5 +1,11 @@
 """Sociable unit tests for Solution, Branch and BifurcationDiagram classes."""
 
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 
@@ -173,3 +179,86 @@ def test_bifurcation_diagram() -> None:
     new_branch = bd.new_branch()
     assert bd.active_branch is new_branch
     assert len(bd.branches) == 2
+
+
+def test_solution_hopf_stability_and_neighbors() -> None:
+    """Verify Hopf ('HP') detection, is_stable states, and get_neighboring_solution."""
+    s_orphan = Solution()
+    assert s_orphan.is_stable() is None
+    assert s_orphan.get_neighboring_solution(1) is None
+
+    branch = Branch()
+    s0 = Solution()
+    s0.p = -0.1
+    s0.norm = 0.0
+    s0.nunstable_eigenvalues = 0
+    s0.nunstable_imaginary_eigenvalues = 0
+    branch.add_solution_point(s0)
+
+    s1 = Solution()
+    s1.p = 0.1
+    s1.norm = 0.0
+    s1.nunstable_eigenvalues = 2
+    s1.nunstable_imaginary_eigenvalues = 2
+    branch.add_solution_point(s1)
+
+    assert s0.is_stable() is True
+    assert s1.is_stable() is False
+    assert s1.nimaginary_eigenvalues_crossed == 2
+    assert s1.bifurcation_type() == "HP"
+    assert s1.is_bifurcation()
+
+    assert s0.get_neighboring_solution(1) is s1
+    assert s1.get_neighboring_solution(-1) is s0
+    assert s0.get_neighboring_solution(-1) is None
+    assert s1.get_neighboring_solution(1) is None
+
+    # Stable / unstable filtering
+    p_st, _ = branch.data(only="stable")
+    p_un, _ = branch.data(only="unstable")
+    np.testing.assert_array_equal(p_st.mask, [False, True])
+    np.testing.assert_array_equal(p_un.mask, [True, False])
+
+    branch.remove_solution_point(s1)
+    assert len(branch.solutions) == 1
+
+
+def test_branch_save_load_diagram_lookup_and_plot(tmp_path: Path) -> None:
+    """Verify Branch.save(), BifurcationDiagram.load_branch(), ID lookup/removal, and plot()."""
+    bd = BifurcationDiagram()
+    bd.parameter_name = "r"
+    bd.xlim = (-1.0, 1.0)
+    bd.ylim = (0.0, 2.0)
+
+    b1 = bd.active_branch
+    for i, (nev, nimag) in enumerate([(0, 0), (1, 0), (1, 0)]):
+        s = Solution()
+        s.p = -0.5 + 0.5 * i
+        s.norm = float(i)
+        s.data = {"u": np.array([float(i)])}
+        s.nunstable_eigenvalues = nev
+        s.nunstable_imaginary_eigenvalues = nimag
+        b1.add_solution_point(s)
+
+    save_file = tmp_path / "branch1.npz"
+    b1.save(str(save_file))
+
+    bd2 = BifurcationDiagram()
+    bd2.load_branch(str(save_file))
+    assert len(bd2.branches) == 2
+    loaded = bd2.branches[1]
+    assert len(loaded.solutions) == 3
+    np.testing.assert_allclose(loaded.parameter_vals(), b1.parameter_vals())
+    np.testing.assert_allclose(loaded.norm_vals(), b1.norm_vals())
+    assert loaded.solutions[1].is_bifurcation()
+
+    # Lookup and removal by ID
+    assert bd2.get_branch_by_ID(loaded.id) is loaded
+    assert bd2.get_branch_by_ID(-999) is None
+    bd2.remove_branch_by_ID(loaded.id)
+    assert bd2.get_branch_by_ID(loaded.id) is None
+
+    # Plot diagram
+    fig, ax = plt.subplots()
+    bd.plot(ax)
+    plt.close(fig)

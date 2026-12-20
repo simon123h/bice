@@ -508,8 +508,10 @@ class Problem:
         eigenvector = eigenvectors[ev_index]
         if not np.iscomplexobj(self.u):
             eigenvector = eigenvector.real
-        # perturb unknowns in direction of eigenvector
-        u_new: Array = np.asarray(self.u + amplitude * np.linalg.norm(self.u) * eigenvector, dtype=self.u.dtype)
+        # perturb unknowns in direction of eigenvector (fall back to unit scale on trivial u = 0 branch)
+        u_norm = float(np.linalg.norm(self.u))
+        scale = u_norm if u_norm > 1e-12 else 1.0
+        u_new: Array = np.asarray(self.u + amplitude * scale * eigenvector, dtype=self.u.dtype)
         self.u = u_new
         # TODO: deflate the original solution and newton_solve?
         # create a new branch in the bifurcation diagram
@@ -802,9 +804,10 @@ class Problem:
             if n > max_steps:
                 print("Maximum number of steps exceeded for current branch.")
                 break
-            # if we are close to the intial solution, the branch is likely a circle,
+            # if we are close to the initial solution, the branch is likely a circle,
             # then abort
-            distance = np.linalg.norm(self.u - u0) / np.linalg.norm(self.u)
+            u_norm = float(np.linalg.norm(self.u))
+            distance = float(np.linalg.norm(self.u - u0)) / (u_norm if u_norm > 1e-12 else 1.0)
             if n > 20 and distance < self.continuation_stepper.ds and detect_circular_branches:
                 print(
                     "Branch has likely reached it's starting point again. Exiting this "
