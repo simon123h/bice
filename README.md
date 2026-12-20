@@ -5,7 +5,6 @@
 [![codecov](https://codecov.io/gh/simon123h/bice/branch/main/graph/badge.svg?token=XGO94FUCSH)](https://codecov.io/gh/simon123h/bice)
 [![PyPI - Version](https://img.shields.io/pypi/v/bice)](https://pypi.org/project/bice/)
 [![PyPI - Downloads](https://img.shields.io/pypi/dm/bice)](https://pypi.org/project/bice/)
-[![PyPI - Python Version](https://img.shields.io/pypi/pyversions/bice)](https://pypi.org/project/bice/)
 [![Lines of Code](https://img.shields.io/endpoint?url=https%3A%2F%2Ftokei.kojix2.net%2Fbadge%2Fgithub%2Fsimon123h%2Fbice%2Flines)](https://github.com/simon123h/bice)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
