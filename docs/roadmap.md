@@ -4,43 +4,67 @@ This document outlines the strategic roadmap for evolving **_bice_** into a mode
 
 ## Vision & Scope
 
-- **Core Focus**: Robust numerical continuation, stability analysis, bifurcation detection/localization, normal forms, branch switching, codim-2 tracking, and periodic orbit analysis for ODEs, DAEs, and spatially discretized PDEs.
-- **Discretization-Agnostic Core**: Built-in finite-difference and pseudospectral helpers remain first-class for rapid prototyping, while Finite Element Method (FEM) discretization stays explicitly out of scope. Instead, _bice_ aims to expose a clean protocol-based core so external solvers (**FEniCSx**, **Firedrake**, **scikit-fem**, **Dedalus**, **JAX**, custom C++/Cython codes) can plug directly into _bice_'s continuation engine.
+- **Headless-First Numerics Core**: _bice_ is designed first and foremost as a headless, scriptable, HPC-friendly continuation and bifurcation library. Existing lightweight `matplotlib` plotting helpers remain available for quick inspection, but long-term visualization and interactive controls belong outside the solver core (either as optional extras or inside the companion UI package).
+- **Separate Web-Based UI Suite**: Once the headless numerical core, multi-observable recorders, and disk-backed diagram formats are mature, a full-featured interactive web UI suite (Vue 3 Composition API + TypeScript over a thin local API/WebSocket layer) will be built as a separate companion package on top of _bice_.
+- **Core Capabilities**: Robust numerical continuation, stability analysis, bifurcation detection/localization, normal forms, branch switching, codim-2 tracking, and periodic orbit analysis for ODEs, DAEs, and spatially discretized PDEs.
+- **Discretization-Agnostic Core**: Built-in finite-difference and pseudospectral helpers remain first-class for rapid prototyping, while Finite Element Method (FEM) discretization stays explicitly out of scope. Instead, _bice_ exposes a clean protocol-based core so external solvers (**FEniCSx**, **Firedrake**, **scikit-fem**, **Dedalus**, **JAX**, custom C++/Cython codes) can plug directly into _bice_'s continuation engine.
 - **Active Execution Tracking**: Concrete bugs and near-term tasks are tracked via [GitHub Milestones & Issues](https://github.com/simon123h/bice/issues).
 
 ## Phased Overview
 
 ```{mermaid}
 flowchart TD
-    P1["Phase 1: Trustworthy Core & Decoupled Architecture"]
+    P1["Phase 1: Trustworthy Core & Decoupled Architecture (Done)"]
+    P15["Phase 1.5: Test & Benchmark Safety Net"]
     P2["Phase 2: Codim-1 & Codim-2 Bifurcation Analysis"]
     P3["Phase 3: Periodic Orbits & Floquet Stability"]
     P4["Phase 4: Scale, Persistence & Ecosystem"]
+    P5["Phase 5: Companion Web UI Suite (Vue 3 + TypeScript)"]
 
-    P1 --> P2
-    P1 --> P3
+    P1 --> P15
+    P15 --> P2
+    P15 --> P3
     P2 --> P3
     P2 --> P4
     P3 --> P4
+    P4 --> P5
 ```
 
 ---
 
-## Phase 1: Trustworthy Core & Decoupled Architecture
+## Phase 1: Trustworthy Core & Decoupled Architecture *(Completed)*
 
 Establish numerical correctness, solver consistency, and clean interfaces that unlock automatic differentiation and external discretizations.
 
 - **Numerical Correctness & Solver Consistency**:
-  - Consistent residual and step-size convergence criteria across Newton and continuation solvers.
-  - Proper rank-1 Jacobian handling (Sherman-Morrison) for deflated continuation.
-  - Consistent mass-matrix (`M du/dt = rhs(u)`) handling across all time steppers for DAE / constrained problems.
-  - Bordered linear solvers (Keller's bordering algorithm / Sherman-Morrison-Woodbury) for pseudo-arclength and augmented systems so sparse LU fill-in is preserved.
+  - Absolute residual norm and step-size convergence criteria across Newton and continuation solvers.
+  - Corrected rank-1 Jacobian and Sherman-Morrison deflated Newton solve.
+  - Consistent mass-matrix (`M du/dt = rhs(u)`) handling across all time steppers for DAE / constrained problems, plus BDF2 factor fix.
+  - Corrected Crank-Nicolson monodromy propagator, matrix-free `monodromy_operator`, complex Floquet multipliers, and non-uniform Fornberg periodic `ddt`.
+  - Bordered linear solvers (`KellerBorderedLinearSolver` with fold fallback) for pseudo-arclength and augmented systems.
 - **Fast & Exact Derivatives**:
-  - Sparse Jacobian graph coloring for finite-difference Jacobians (eliminating dense `O(N²)` assembly).
-  - Optional Automatic Differentiation (AD) backend (e.g., JAX) providing exact sparse `J(u)`, exact parameter derivatives `∂F/∂p`, matrix-free JVPs/VJPs, and higher-order directional derivatives (`D²F`, `D³F`).
+  - Curtis-Powell-Reid sparse Jacobian graph coloring (`O(bandwidth)` FD evaluations).
+  - Optional JAX Automatic Differentiation backend (`bice[jax]`) providing exact colored sparse `J(u)`, exact `∂F/∂p`, matrix-free JVPs/VJPs, and higher-order directional derivatives (`D²F`, `D³F`).
 - **Decoupled Protocol API & First-Class Parameters**:
-  - Functional/protocol `ContinuationProblem` interface alongside the existing `Problem`/`Equation` OOP layer.
-  - Explicit parameter container/lens replacing reflection-based `(obj, "attr")` mutation, cleanly supporting multi-parameter continuation and AD.
+  - `ContinuationProblemProtocol`, functional `ContinuationProblem` (including `ContinuationProblem.from_jax`), and `ParameterSet` / `ParameterLens` abstractions.
+
+---
+
+## Phase 1.5: Test & Benchmark Safety Net
+
+Build high-confidence unit and analytical integration test coverage across existing modules before undertaking heavy Phase 2 and Phase 3 refactoring.
+
+- **Core Unit & Characterization Coverage (target ~85–90%+)**:
+  - `FiniteDifferencesEquation`: 1D & 2D operators, all BCs (`PeriodicBC`, `DirichletBC`, `NeumannBC`, `RobinBC`, `NoBoundaryConditions`), mesh `adapt()`, and `save()`/`load()`.
+  - `PseudospectralEquation`: 1D/2D/3D spectral differentiation (`fft` and `rfft`).
+  - `ConstraintEquation`: FD-verified analytical Jacobians for `VolumeConstraint` (fixed & conserved, single & multi-variable) and `TranslationConstraint`.
+  - `Problem`, `Solution`, `Branch`, `BifurcationDiagram`: persistence roundtrips, stability/Hopf tagging, `locate_bifurcation()`, `switch_branch()`.
+  - `LyapunovExponentCalculator`: verification against analytical linear/chaotic systems.
+- **Analytical Integration Benchmarks**:
+  - Pitchfork normal form (`r u - u^3 = 0`): BP detection at `r = 0`, branch switching, exact branches.
+  - Bratu-Gelfand 1D BVP (`u'' + λ e^u = 0`): fold detection at `λ_c ≈ 3.51383`.
+  - Stuart-Landau / Brusselator Hopf & periodic-orbit benchmarks.
+  - 2D PDE steady-state continuation using sparse colored FD.
 
 ---
 
@@ -80,15 +104,26 @@ Bring limit-cycle continuation and stability analysis to production quality for 
 
 ## Phase 4: Scale, Persistence & Ecosystem
 
-Enable large-scale 2D/3D PDE workflows, external ecosystem integration, and reproducible scientific benchmarks.
+Enable large-scale 2D/3D PDE workflows, external ecosystem integration, and clean interfaces for downstream visualization.
 
 - **Large-Scale Linear Algebra**:
   - Matrix-free Krylov-first execution across Newton, bordered linear solvers, and eigensolvers with user-supplied preconditioners.
   - Optional high-performance sparse backends (`scikit-umfpack`, `pypardiso`, `petsc4py` / MUMPS, `pyamg`).
   - General continuous-symmetry phase constraints (freezing method for 2D/3D translations, `SO(2)` rotations, and general Lie-group generators).
-- **Observables & Storage**:
+- **Observables, Events & Storage**:
   - User-defined multi-observable recorders replacing single scalar `norm()`.
-  - Configurable checkpointing and disk-backed serialization (HDF5 / Zarr) for large PDE continuation runs.
+  - Configurable checkpointing, structured step-event hooks, and disk-backed serialization (HDF5 / Zarr + JSON metadata) enabling both HPC workflows and external UI consumption.
+  - Decouple/optionalize `matplotlib` plotting from the headless core.
 - **Ecosystem & Benchmarks**:
   - Integration guides and examples with **FEniCSx**, **Dedalus**, and **JAX**.
   - Verified benchmark gallery reproducing canonical literature results (1D/2D Swift-Hohenberg snaking & hexagons, 1D/2D Brusselator Turing/Hopf, FitzHugh-Nagumo traveling waves, Cahn-Hilliard / Thin-Film with constraints, Lorenz / Hodgkin-Huxley periodic orbits & codim-2 diagrams).
+
+---
+
+## Phase 5: Companion Web UI Suite *(Separate Package)*
+
+Build a rich, interactive localhost web application on top of _bice_'s headless engine and persisted diagram format—without adding frontend/web-server dependencies to the core library.
+
+- **Architecture**: Separate companion package (e.g., `bice-ui` / `bice[ui]`) built with **Vue 3 (Composition API) + TypeScript** backed by a thin local API/WebSocket server.
+- **Stage 1 — Interactive Diagram & Solution Explorer**: Open saved HDF5/Zarr diagrams in the browser (`bice view diagram.h5`), interactively inspect bifurcation diagrams, branch trees, 1D/2D solution fields, complex eigenvalue spectra, and eigenmodes.
+- **Stage 2 — Live Continuation Studio**: Interactive run control (start/pause/reverse continuation, adjust `ds` and solver settings, trigger branch switching from clicked BP/HP/PD points, and stream live progress over WebSockets).
