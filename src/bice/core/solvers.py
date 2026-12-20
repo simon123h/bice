@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Callable
 from typing import Any, Literal, cast
 
@@ -633,9 +634,15 @@ class KellerBorderedLinearSolver(BorderedLinearSolver):
                 w = np.asarray(lu.solve(f))
             else:
                 J_dense = np.asarray(J, dtype=np.float64)
-                lu_piv = scipy.linalg.lu_factor(J_dense)
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore", scipy.linalg.LinAlgWarning)
+                    lu_piv = scipy.linalg.lu_factor(J_dense)
+                if np.any(np.abs(np.diag(lu_piv[0])) < 1e-14):
+                    return self._fallback.solve(J, b, c, d, f, g)
                 v = np.asarray(scipy.linalg.lu_solve(lu_piv, b))
                 w = np.asarray(scipy.linalg.lu_solve(lu_piv, f))
+            if not (np.all(np.isfinite(v)) and np.all(np.isfinite(w))):
+                return self._fallback.solve(J, b, c, d, f, g)
 
             schur = float(d - np.dot(c, v))
             if not np.isfinite(schur) or abs(schur) < 1e-14:

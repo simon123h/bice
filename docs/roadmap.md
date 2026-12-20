@@ -16,7 +16,7 @@ This document outlines the strategic roadmap for evolving **_bice_** into a mode
 flowchart TD
     P1["Phase 1: Trustworthy Core & Decoupled Architecture (Done)"]
     P15["Phase 1.5: Test & Benchmark Safety Net (Done)"]
-    P2["Phase 2: Codim-1 & Codim-2 Bifurcation Analysis"]
+    P2["Phase 2: Codim-1 & Codim-2 Bifurcation Analysis (Done)"]
     P3["Phase 3: Periodic Orbits & Floquet Stability"]
     P4["Phase 4: Scale, Persistence & Ecosystem"]
     P5["Phase 5: Companion Web UI Suite (Vue 3 + TypeScript)"]
@@ -68,7 +68,7 @@ Build high-confidence unit and analytical integration test coverage across exist
 
 ---
 
-## Phase 2: Codim-1 & Codim-2 Bifurcation Analysis
+## Phase 2: Codim-1 & Codim-2 Bifurcation Analysis *(Completed)*
 
 Deliver complete, reliable equilibrium bifurcation analysis matching AUTO-07p, pde2path, and BifurcationKit.jl.
 

@@ -17,6 +17,13 @@ from .codim1 import (
     solve_2bordered,
     solve_complex_bordered,
 )
+from .codim2 import (
+    Codim2Branch,
+    Codim2Point,
+    continue_branch_point_curve,
+    continue_fold_curve,
+    continue_hopf_curve,
+)
 from .constraints import ConstraintEquation, TranslationConstraint, VolumeConstraint
 from .continuation_steppers import NaturalContinuation, PseudoArclengthContinuation
 from .deflation import DeflationOperator
@@ -51,6 +58,11 @@ __all__ = [
     "locate_hopf",
     "solve_2bordered",
     "solve_complex_bordered",
+    "Codim2Point",
+    "Codim2Branch",
+    "continue_fold_curve",
+    "continue_hopf_curve",
+    "continue_branch_point_curve",
     "SteadyNormalForm",
     "NonSimpleNormalForm",
     "HopfNormalForm",
