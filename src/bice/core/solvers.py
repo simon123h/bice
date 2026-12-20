@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import importlib
+import importlib.util
 import warnings
 from collections.abc import Callable
 from typing import Any, Literal, cast
@@ -14,6 +16,228 @@ import scipy.sparse.linalg as spla
 
 from .profiling import profile
 from .types import Array, Matrix
+
+type SparseBackendCallable = Callable[[sp.spmatrix, Array], Array]
+
+_SPARSE_BACKENDS: dict[str, SparseBackendCallable] = {}
+
+
+def _scipy_sparse_solve(A: sp.spmatrix, b: Array) -> Array:
+    """Solve a sparse linear system using SciPy's default SuperLU solver."""
+    return np.asarray(spla.spsolve(A.tocsc(), b))
+
+
+def _umfpack_sparse_solve(A: sp.spmatrix, b: Array) -> Array:
+    """Solve a sparse linear system using scikit-umfpack."""
+    umfpack = importlib.import_module("scikits.umfpack")
+    return np.asarray(umfpack.spsolve(A.tocsc(), b))
+
+
+def _pardiso_sparse_solve(A: sp.spmatrix, b: Array) -> Array:
+    """Solve a sparse linear system using pypardiso (Intel MKL PARDISO)."""
+    pypardiso = importlib.import_module("pypardiso")
+    return np.asarray(pypardiso.spsolve(A.tocsr(), b))
+
+
+def _amg_sparse_solve(A: sp.spmatrix, b: Array) -> Array:
+    """Solve a sparse linear system using PyAMG smoothed aggregation."""
+    pyamg = importlib.import_module("pyamg")
+    ml = pyamg.smoothed_aggregation_solver(A.tocsr())
+    return np.asarray(ml.solve(b, tol=1e-10))
+
+
+def _petsc_sparse_solve(A: sp.spmatrix, b: Array) -> Array:
+    """Solve a sparse linear system using petsc4py KSP/LU."""
+    petsc4py = importlib.import_module("petsc4py")
+    petsc4py.init([])
+    PETSc = importlib.import_module("petsc4py.PETSc").PETSc
+    A_csr = A.tocsr()
+    mat = PETSc.Mat().createAIJ(size=A_csr.shape, csr=(A_csr.indptr, A_csr.indices, A_csr.data))
+    mat.assemble()
+    rhs = PETSc.Vec().createWithArray(np.ascontiguousarray(b, dtype=np.float64))
+    sol = rhs.duplicate()
+    ksp = PETSc.KSP().create()
+    ksp.setOperators(mat)
+    ksp.setType("preonly")
+    ksp.getPC().setType("lu")
+    ksp.setFromOptions()
+    ksp.solve(rhs, sol)
+    return np.asarray(sol.getArray().copy())
+
+
+def _is_module_available(module_name: str) -> bool:
+    """Return True if an optional Python module can be imported."""
+    try:
+        return importlib.util.find_spec(module_name) is not None
+    except (ImportError, ValueError):
+        return False
+
+
+def register_sparse_backend(name: str, solver: SparseBackendCallable) -> None:
+    """
+    Register a custom sparse linear solver backend.
+
+    Parameters
+    ----------
+    name
+        Backend identifier (e.g. ``"umfpack"``, ``"pardiso"``, ``"petsc"``, ``"custom"``).
+    solver
+        Callable taking ``(A: sp.spmatrix, b: Array)`` and returning the solution vector.
+    """
+    _SPARSE_BACKENDS[name.lower()] = solver
+
+
+def available_sparse_backends() -> list[str]:
+    """
+    List sparse linear solver backends available in the current environment.
+
+    Returns
+    -------
+    list[str]
+        Sorted list of available backend names (always includes ``"scipy"``).
+    """
+    available = {"scipy", *_SPARSE_BACKENDS.keys()}
+    optional_modules = {
+        "umfpack": "scikits.umfpack",
+        "pardiso": "pypardiso",
+        "amg": "pyamg",
+        "petsc": "petsc4py",
+    }
+    for name, mod in optional_modules.items():
+        if _is_module_available(mod):
+            available.add(name)
+    return sorted(available)
+
+
+def _resolve_sparse_backend(backend: str) -> SparseBackendCallable:
+    """Resolve a backend name to its callable implementation."""
+    key = backend.lower()
+    if key == "auto":
+        # Prefer high-performance direct solvers when installed, else SciPy SuperLU
+        for candidate in ("pardiso", "umfpack"):
+            if candidate in _SPARSE_BACKENDS:
+                return _SPARSE_BACKENDS[candidate]
+            mod_name = "pypardiso" if candidate == "pardiso" else "scikits.umfpack"
+            if _is_module_available(mod_name):
+                return _pardiso_sparse_solve if candidate == "pardiso" else _umfpack_sparse_solve
+        return _scipy_sparse_solve
+
+    if key in _SPARSE_BACKENDS:
+        return _SPARSE_BACKENDS[key]
+    if key == "scipy":
+        return _scipy_sparse_solve
+    if key == "umfpack":
+        return _umfpack_sparse_solve
+    if key == "pardiso":
+        return _pardiso_sparse_solve
+    if key == "amg":
+        return _amg_sparse_solve
+    if key == "petsc":
+        return _petsc_sparse_solve
+    raise ValueError(f"Unknown sparse backend {backend!r}. Available: {available_sparse_backends()}.")
+
+
+def solve_sparse(A: sp.spmatrix, b: Array, backend: str = "auto") -> Array:
+    """
+    Solve the sparse linear system ``A x = b`` using a pluggable backend.
+
+    Supported built-in names are ``"auto"``, ``"scipy"``, ``"umfpack"``,
+    ``"pardiso"``, ``"petsc"``, and ``"amg"``, plus any backend registered via
+    :func:`register_sparse_backend`.
+    """
+    solver = _resolve_sparse_backend(backend)
+    return solver(A, b)
+
+
+def _as_linear_operator(
+    op: Matrix | spla.LinearOperator | Callable[[Array], Array] | None,
+    n: int,
+    dtype: Any = np.float64,
+) -> spla.LinearOperator | None:
+    """Convert a matrix, callable, or LinearOperator into a SciPy LinearOperator."""
+    if op is None:
+        return None
+    if isinstance(op, spla.LinearOperator):
+        return op
+    if callable(op):
+        return spla.LinearOperator(shape=(n, n), matvec=op, dtype=dtype)
+    mat = op
+    return spla.LinearOperator(shape=(n, n), matvec=lambda v: np.asarray(mat.dot(v)), dtype=dtype)
+
+
+class KrylovLinearSolver:
+    """
+    Matrix-free Krylov linear solver with optional user preconditioner.
+
+    Supports ``gmres``, ``lgmres``, and ``bicgstab`` over dense matrices,
+    sparse matrices, :class:`scipy.sparse.linalg.LinearOperator`, or plain
+    matrix-vector callables ``matvec(v) -> A @ v``.
+    """
+
+    def __init__(
+        self,
+        method: Literal["gmres", "lgmres", "bicgstab"] = "gmres",
+        rtol: float = 1e-8,
+        atol: float = 0.0,
+        maxiter: int | None = None,
+        restart: int | None = None,
+        preconditioner: Matrix | spla.LinearOperator | Callable[[Array], Array] | None = None,
+    ) -> None:
+        self.method = method
+        self.rtol = rtol
+        self.atol = atol
+        self.maxiter = maxiter
+        self.restart = restart
+        self.preconditioner = preconditioner
+        self.last_info: int = 0
+
+    def __call__(
+        self,
+        A: Matrix | spla.LinearOperator | Callable[[Array], Array],
+        b: Array,
+        preconditioner: Matrix | spla.LinearOperator | Callable[[Array], Array] | None = None,
+    ) -> Array:
+        """Solve ``A x = b`` using the configured Krylov method."""
+        return self.solve(A, b, preconditioner=preconditioner)
+
+    def solve(
+        self,
+        A: Matrix | spla.LinearOperator | Callable[[Array], Array],
+        b: Array,
+        preconditioner: Matrix | spla.LinearOperator | Callable[[Array], Array] | None = None,
+    ) -> Array:
+        """Solve ``A x = b`` matrix-free with an optional left preconditioner ``M ≈ A^{-1}``."""
+        rhs = np.asarray(b, dtype=np.result_type(b, np.float64))
+        n = rhs.size
+        A_op = _as_linear_operator(A, n, dtype=rhs.dtype)
+        assert A_op is not None
+        M_src = preconditioner if preconditioner is not None else self.preconditioner
+        M_op = _as_linear_operator(M_src, n, dtype=rhs.dtype)
+
+        if self.method == "gmres":
+            kwargs: dict[str, Any] = {"rtol": self.rtol, "atol": self.atol, "M": M_op}
+            if self.maxiter is not None:
+                kwargs["maxiter"] = self.maxiter
+            if self.restart is not None:
+                kwargs["restart"] = self.restart
+            sol, info = spla.gmres(A_op, rhs, **kwargs)
+        elif self.method == "lgmres":
+            kwargs = {"rtol": self.rtol, "atol": self.atol, "M": M_op}
+            if self.maxiter is not None:
+                kwargs["maxiter"] = self.maxiter
+            sol, info = spla.lgmres(A_op, rhs, **kwargs)
+        elif self.method == "bicgstab":
+            kwargs = {"rtol": self.rtol, "atol": self.atol, "M": M_op}
+            if self.maxiter is not None:
+                kwargs["maxiter"] = self.maxiter
+            sol, info = spla.bicgstab(A_op, rhs, **kwargs)
+        else:
+            raise ValueError(f"Unsupported Krylov method: {self.method!r}")
+
+        self.last_info = int(info)
+        if info != 0:
+            raise np.linalg.LinAlgError(f"KrylovLinearSolver ({self.method}) did not converge (info={info}).")
+        return np.asarray(sol)
 
 
 class AbstractNewtonSolver:
@@ -117,7 +341,22 @@ class AbstractNewtonSolver:
 
 
 class MyNewtonSolver(AbstractNewtonSolver):
-    """Reference implementation of a simple 'text book' Newton solver."""
+    """Reference implementation of a simple 'text book' Newton solver.
+
+    Supports pluggable sparse backends (``"scipy"``, ``"umfpack"``, ``"pardiso"``,
+    ``"petsc"``, ``"amg"``, ``"auto"``) or custom linear solvers such as
+    :class:`KrylovLinearSolver` for matrix-free Newton-Krylov execution.
+    """
+
+    def __init__(
+        self,
+        linear_solver: Callable[[Matrix | spla.LinearOperator, Array], Array] | None = None,
+        sparse_backend: str = "scipy",
+    ) -> None:
+        """Initialize the MyNewtonSolver."""
+        super().__init__()
+        self.linear_solver = linear_solver
+        self.sparse_backend = sparse_backend
 
     @profile
     def solve(
@@ -150,11 +389,14 @@ class MyNewtonSolver(AbstractNewtonSolver):
         while self._iteration_count < self.max_iterations:
             # do a classical Newton step
             J = jac(u)
-            if sp.issparse(J):
-                du = sp.linalg.spsolve(J, f(u))
+            rhs = f(u)
+            if self.linear_solver is not None:
+                du = self.linear_solver(J, rhs)
+            elif sp.issparse(J):
+                du = solve_sparse(J, rhs, backend=self.sparse_backend)
             else:
-                du = np.linalg.solve(J, f(u))
-            u -= du
+                du = np.linalg.solve(J, rhs)
+            u = cast(Array, u - du)
             self._iteration_count += 1
             # calculate the norm of the residuals
             err = self.norm(f(u))
@@ -439,18 +681,19 @@ class EigenSolver:
             return np.array([], dtype=np.complex128), np.zeros((N, 0), dtype=np.complex128)
         return np.asarray(all_evals), np.column_stack(all_evecs)
 
-    def solve(self, A: Matrix, M: Matrix | None = None, k: int | None = None) -> tuple[Array, Array]:
+    def solve(self, A: Matrix | spla.LinearOperator, M: Matrix | None = None, k: int | None = None) -> tuple[Array, Array]:
         """
         Solve the eigenproblem ``A x = lambda M x`` (or ``A x = lambda x`` if ``M is None``).
 
-        When ``k is None`` or ``k >= N - 1``, uses a direct dense solver for all
-        eigenvalues. Otherwise uses ARPACK according to ``self.method``
-        (``"shift_invert"``, ``"cayley"``, or ``"multi_shift"``).
+        When ``k is None`` or ``k >= N - 1`` (and ``A`` is not a ``LinearOperator``),
+        uses a direct dense solver for all eigenvalues. Otherwise uses ARPACK
+        according to ``self.method`` (``"shift_invert"``, ``"cayley"``, or
+        ``"multi_shift"``).
 
         Parameters
         ----------
         A
-            The system matrix.
+            The system matrix or matrix-free ``LinearOperator``.
         M
             The mass matrix (optional).
         k
@@ -463,7 +706,12 @@ class EigenSolver:
             descending real part, with eigenvectors stored row-wise.
         """
         N = A.shape[0]
-        if k is None or k >= N - 1:
+        if isinstance(A, spla.LinearOperator):
+            k_eff = min(k if k is not None else 6, max(1, N - 2))
+            v0 = self._starting_vector(N)
+            # Matrix-free operators cannot be factorized for shift-invert; use LR (largest real part)
+            eigenvalues, eigenvectors = spla.eigs(A, k=k_eff, M=M, which="LR", tol=self.tol, v0=v0)
+        elif k is None or k >= N - 1:
             A_dense = A.toarray() if isinstance(A, sp.spmatrix) else np.asarray(A)
             M_dense = M.toarray() if isinstance(M, sp.spmatrix) else np.asarray(M) if M is not None else None
 
@@ -549,16 +797,20 @@ class DirectBorderedLinearSolver(BorderedLinearSolver):
     as long as the full bordered matrix is nonsingular.
     """
 
-    def __init__(self, use_sparse: bool = True) -> None:
+    def __init__(self, use_sparse: bool = True, sparse_backend: str = "scipy") -> None:
         """
         Initialize the DirectBorderedLinearSolver.
 
         Parameters
         ----------
         use_sparse
-            Whether to solve sparse ``J`` using sparse LU (``spsolve``).
+            Whether to solve sparse ``J`` using sparse LU (``solve_sparse``).
+        sparse_backend
+            Name of the sparse solver backend (``"scipy"``, ``"auto"``, ``"umfpack"``,
+            ``"pardiso"``, ``"petsc"``, ``"amg"``, or custom registered name).
         """
         self.use_sparse = use_sparse
+        self.sparse_backend = sparse_backend
 
     @profile
     def solve(
@@ -577,7 +829,7 @@ class DirectBorderedLinearSolver(BorderedLinearSolver):
             top = sp.hstack((J, b.reshape((N, 1))), format="csr")
             bot = sp.csr_matrix(np.append(c, d).reshape((1, N + 1)))
             A = sp.vstack((top, bot), format="csr")
-            sol = np.asarray(spla.spsolve(A, rhs))
+            sol = solve_sparse(A, rhs, backend=self.sparse_backend)
         else:
             J_dense = J.toarray() if isinstance(J, sp.spmatrix) else np.asarray(J, dtype=np.float64)
             A_dense = np.empty((N + 1, N + 1), dtype=np.result_type(J_dense, b, c, f, np.float64))
@@ -586,7 +838,87 @@ class DirectBorderedLinearSolver(BorderedLinearSolver):
             A_dense[N, :N] = c
             A_dense[N, N] = d
             sol = np.asarray(np.linalg.solve(A_dense, rhs))
-        return (cast(Array, sol[:N]), float(np.real_if_close(sol[N])))
+        return (sol[:N], float(np.real_if_close(sol[N])))
+
+
+class KrylovBorderedLinearSolver(BorderedLinearSolver):
+    """
+    Matrix-free Krylov solver for ``(N + 1) x (N + 1)`` bordered linear systems.
+
+    Constructs a matrix-free :class:`scipy.sparse.linalg.LinearOperator` for
+    the bordered block operator::
+
+        [ J   b ] [ x ]   [ f ]
+        [ c^T d ] [ y ] = [ g ]
+
+    avoiding any matrix assembly or fill-in. Accepts dense matrices, sparse
+    matrices, or matrix-free :class:`scipy.sparse.linalg.LinearOperator` for ``J``,
+    plus an optional preconditioner ``M ≈ J^{-1}`` applied as a block-diagonal
+    preconditioner.
+    """
+
+    def __init__(
+        self,
+        method: Literal["gmres", "lgmres", "bicgstab"] = "gmres",
+        rtol: float = 1e-8,
+        atol: float = 0.0,
+        maxiter: int | None = None,
+        restart: int | None = None,
+        preconditioner: Matrix | spla.LinearOperator | Callable[[Array], Array] | None = None,
+    ) -> None:
+        self.method = method
+        self.rtol = rtol
+        self.atol = atol
+        self.maxiter = maxiter
+        self.restart = restart
+        self.preconditioner = preconditioner
+
+    @profile
+    def solve(
+        self,
+        J: Matrix | spla.LinearOperator,
+        b: Array,
+        c: Array,
+        d: float,
+        f: Array,
+        g: float,
+    ) -> tuple[Array, float]:
+        """Solve the bordered system matrix-free via Krylov iteration."""
+        N = f.size
+        dtype = np.result_type(b, c, f, np.float64)
+        J_op = _as_linear_operator(J, N, dtype=dtype)
+        assert J_op is not None
+        b_arr = np.asarray(b, dtype=dtype)
+        c_arr = np.asarray(c, dtype=dtype)
+
+        def bordered_matvec(z: Array) -> Array:
+            x_part = z[:N]
+            y_part = z[N]
+            top = np.asarray(J_op.matvec(x_part), dtype=dtype) + b_arr * y_part
+            bot = dtype.type(np.dot(c_arr, x_part) + d * y_part)
+            return np.append(top, bot)
+
+        A_op = spla.LinearOperator(shape=(N + 1, N + 1), matvec=bordered_matvec, dtype=dtype)
+        M_J = _as_linear_operator(self.preconditioner, N, dtype=dtype)
+        M_op: spla.LinearOperator | None = None
+        if M_J is not None:
+
+            def precond_matvec(z: Array) -> Array:
+                return np.append(np.asarray(M_J.matvec(z[:N]), dtype=dtype), z[N])
+
+            M_op = spla.LinearOperator(shape=(N + 1, N + 1), matvec=precond_matvec, dtype=dtype)
+
+        solver = KrylovLinearSolver(
+            method=self.method,
+            rtol=self.rtol,
+            atol=self.atol,
+            maxiter=self.maxiter,
+            restart=self.restart,
+            preconditioner=M_op,
+        )
+        rhs = np.append(np.asarray(f, dtype=dtype), dtype.type(g))
+        sol = solver.solve(A_op, rhs)
+        return (sol[:N], float(np.real_if_close(sol[N])))
 
 
 class KellerBorderedLinearSolver(BorderedLinearSolver):
