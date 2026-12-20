@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from typing import cast
 
 import findiff
@@ -92,19 +93,24 @@ class FiniteDifferencesEquation(PartialDifferentialEquation):
         # TODO: support higher than 2 dimensions
         if self.spatial_dimension > 2:
             raise NotImplementedError("Finite difference operators for spatial dimensions higher than 1d are not yet supported.")
-        # 2d case:
+        # 2d case: use an independent copy of bc per spatial dimension so
+        # per-axis state (e.g. PeriodicBC.boundary_dx) does not leak between axes
+        bc_orig = self.bc
         ops1d = []
         for x in self.x:
+            self.bc = copy.deepcopy(bc_orig)
             # generate 1d operators
             op1d = self.build_FD_matrices_1d(x=x, approx_order=approx_order)[:3]
             # check if we have inhomogeneous boundary conditions:
             for op in op1d:
                 if not op.is_linear():
+                    self.bc = bc_orig
                     raise NotImplementedError(
                         "Inhomogeneous boundary conditions are unfortunately not supported spatial dimensions higher than 1d."
                     )
             # drop inhomogeneous part of affine operators (is zero for homogeneous BCs)
             ops1d.append([op.Q for op in op1d])
+        self.bc = bc_orig if bc_orig is not None else self.bc
         # 2D FD matrices from 1D matrices using Kronecker product
         Ix, Dx_1d, D2x_1d = ops1d[0]
         Iy, Dy_1d, D2y_1d = ops1d[1]
