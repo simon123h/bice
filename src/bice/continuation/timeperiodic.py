@@ -5,15 +5,15 @@ from __future__ import annotations
 from typing import cast
 
 import matplotlib.pyplot as plt
+import numdifftools.fornberg as fornberg
 import numpy as np
 import scipy.linalg
 import scipy.sparse as sp
+import scipy.sparse.linalg as spla
 
 from bice.core.equation import Equation
 from bice.core.profiling import profile
 from bice.core.types import Array, Axes, DataDict, Matrix, RealArray
-
-# TODO: make this work for multiple variables, regarding ref_eq.shape
 
 
 class TimePeriodicOrbitHandler(Equation):
@@ -45,13 +45,11 @@ class TimePeriodicOrbitHandler(Equation):
         super().__init__(shape=(Nt * reference_equation.ndofs + 1))
         # which equation to treat?
         self.ref_eq = reference_equation
-        # the list of considered timesteps (in normalized time t' = t / T)
+        # the list of considered timesteps (in normalized time t' = t / T, summing to 1)
         self.dt: RealArray = np.repeat(1.0 / Nt, Nt)
         # the vector of unknowns: unknowns of the reference equation for every timestep
-        u1 = np.tile(self.ref_eq.u, Nt)
+        u1 = np.tile(self.ref_eq.u.ravel(), Nt)
         # the period is also an unknown, append it to u
-        # TODO: a good guess for T is 2pi / Im(lambda), with the unstable eigenvalue
-        #       lambda
         self.u = np.append(u1, T)
         # the finite differences matrix to compute the temporal derivative du/dt from
         # given u[t]
@@ -87,14 +85,17 @@ class TimePeriodicOrbitHandler(Equation):
     @property
     def t(self) -> RealArray:
         """
-        Return the temporal domain vector.
+        Return the temporal domain vector in normalized time [0, 1).
+
+        Node ``i`` sits at ``sum_{k < i} dt[k]``, so ``dt[i]`` is the interval
+        length from node ``i`` to node ``(i + 1) % Nt``.
 
         Returns
         -------
         RealArray
-            The accumulated time steps.
+            The cumulative normalized time coordinates.
         """
-        return np.cumsum(self.dt)
+        return np.concatenate(([0.0], np.cumsum(self.dt[:-1])))
 
     @property
     def Nt(self) -> int:
@@ -115,39 +116,64 @@ class TimePeriodicOrbitHandler(Equation):
         Returns
         -------
         Array
-            The reshaped unknowns array of shape (Nt, ...).
+            The reshaped unknowns array of shape (Nt, *ref_eq.shape).
         """
         # split the period and reshape to (Nt, *ref_eq.shape)
         return self.u[:-1].reshape((self.Nt, *self.ref_eq.shape))
 
-    def build_ddt_matrix(self) -> sp.csr_matrix:
+    def build_ddt_matrix(self, order: int = 8) -> sp.csr_matrix:
         """
-        Build the time-derivative operator ddt, using periodic finite differences.
+        Build the periodic time-derivative operator d/dt' on ``self.dt``.
+
+        Uses Fornberg's algorithm so both uniform and non-uniform periodic
+        time grids are supported with high accuracy.
+
+        Parameters
+        ----------
+        order
+            Desired even accuracy order of the central finite-difference stencil
+            (automatically capped to ``Nt - 1`` if ``Nt`` is small).
 
         Returns
         -------
         sp.csr_matrix
-            The finite difference matrix.
+            The sparse periodic differentiation matrix of shape ``(Nt, Nt)``.
         """
-        # time-derivative operator
-        # TODO: build using FinDiff or numdifftoos.fornberg
-        #       then we can also support non-uniform time-grids
         Nt = self.Nt
-        identity = np.eye(Nt)
-        dt = self.dt[0]
-        ddt = np.zeros((Nt, Nt))
-        ddt += -3 * np.roll(identity, -4, axis=1)
-        ddt += 32 * np.roll(identity, -3, axis=1)
-        ddt += -168 * np.roll(identity, -2, axis=1)
-        ddt += 672 * np.roll(identity, -1, axis=1)
-        ddt -= 672 * np.roll(identity, 1, axis=1)
-        ddt -= -168 * np.roll(identity, 2, axis=1)
-        ddt -= 32 * np.roll(identity, 3, axis=1)
-        ddt -= -3 * np.roll(identity, 4, axis=1)
-        # TODO: the minus should not be here!
-        ddt /= -dt * 840
-        # convert to sparse
-        return sp.csr_matrix(ddt)
+        if Nt < 3:
+            raise ValueError(f"Need at least 3 time points for periodic differentiation, got {Nt}.")
+        half_width = max(1, min(order // 2, (Nt - 1) // 2))
+        dt = np.asarray(self.dt, dtype=np.float64)
+
+        rows: list[int] = []
+        cols: list[int] = []
+        data: list[float] = []
+
+        for i in range(Nt):
+            # Signed periodic coordinate offsets relative to node i
+            # dt[k] is the step length from node k to node (k + 1) % Nt
+            neg_offsets: list[float] = []
+            acc = 0.0
+            for step in range(1, half_width + 1):
+                acc -= dt[(i - step) % Nt]
+                neg_offsets.append(acc)
+            neg_offsets.reverse()
+
+            pos_offsets: list[float] = []
+            acc = 0.0
+            for step in range(half_width):
+                acc += dt[(i + step) % Nt]
+                pos_offsets.append(acc)
+
+            offsets = np.array(neg_offsets + [0.0] + pos_offsets, dtype=np.float64)
+            weights = fornberg.fd_weights(x=offsets, x0=0.0, n=1)
+            stencil_cols = [(i + m) % Nt for m in range(-half_width, half_width + 1)]
+
+            rows.extend([i] * len(stencil_cols))
+            cols.extend(stencil_cols)
+            data.extend(weights.tolist())
+
+        return sp.csr_matrix((data, (rows, cols)), shape=(Nt, Nt))
 
     @profile
     def rhs(self, u: Array) -> Array:
@@ -166,30 +192,26 @@ class TimePeriodicOrbitHandler(Equation):
         """
         # number of unknowns of a single equation
         N = self.ref_eq.ndofs
-        # split the unknowns into:
-        # ... period length
+        # split the unknowns into period length and u's per timestep
         T = u[-1]
-        # ... u's per timestep
-        u = u[:-1].reshape((self.Nt, *self.ref_eq.shape))
+        u_flat = u[:-1].reshape((self.Nt, N))
+        u_shaped = u[:-1].reshape((self.Nt, *self.ref_eq.shape))
         # calculate the time derivative using FD
-        dudt = self.ddt.dot(u) / T
+        dudt = self.ddt.dot(u_flat) / T
         # same for the old variables
         T_old = self.u[-1]
-        u_old = self.u[:-1].reshape((self.Nt, *self.ref_eq.shape))
-        dudt_old = self.ddt.dot(u_old) / T_old
+        u_old_flat = self.u[:-1].reshape((self.Nt, N))
+        dudt_old = self.ddt.dot(u_old_flat) / T_old
         # mass matrix
         M = self.ref_eq.mass_matrix()
         # setup empty result vector
-        res = np.zeros(self.ndofs)
+        res = np.zeros(self.ndofs, dtype=u.dtype)
         # add the rhs contributions for each timestep
         for i in range(self.Nt):
-            # 0 = rhs(u) - dudt for each u(t_i)
-            # TODO: .ravel() will be required somewhere here
-            res[i * N : (i + 1) * N] = self.ref_eq.rhs(u[i]) - M.dot(dudt[i])
+            # 0 = rhs(u) - M * dudt for each u(t_i)
+            res[i * N : (i + 1) * N] = self.ref_eq.rhs(u_shaped[i]).ravel() - M.dot(dudt[i])
             # phase condition: \int_0^1 dt <u, dudt_old> = 0
-            # TODO: use a better approximation for dt in integral?
-            res[-1] += np.dot(u[i], dudt_old[i]) * self.dt[i]
-        # return the result
+            res[-1] += np.dot(u_flat[i], dudt_old[i]) * self.dt[i]
         return res
 
     @profile
@@ -207,46 +229,98 @@ class TimePeriodicOrbitHandler(Equation):
         sp.csr_matrix
             The Jacobian matrix.
         """
-        # split the unknowns into:
-        # ... period length
+        N = self.ref_eq.ndofs
+        # split the unknowns into period length and u's per timestep
         T = u[-1]
-        # ... u's per timestep
-        u = u[:-1].reshape((self.Nt, *self.ref_eq.shape))
+        u_flat = u[:-1].reshape((self.Nt, N))
+        u_shaped = u[:-1].reshape((self.Nt, *self.ref_eq.shape))
         # calculate the time derivative
-        dudt = self.ddt.dot(u) / T
+        dudt = self.ddt.dot(u_flat) / T
         # same for the old variables
         T_old = self.u[-1]
-        u_old = self.u[:-1].reshape((self.Nt, *self.ref_eq.shape))
-        dudt_old = self.ddt.dot(u_old) / T_old
+        u_old_flat = self.u[:-1].reshape((self.Nt, N))
+        dudt_old = self.ddt.dot(u_old_flat) / T_old
         # mass matrix
         M = self.ref_eq.mass_matrix()
         # Jacobian of reference equation for each time step
         # also, cache the Jacobians for later Floquet multiplier computation
-        self._jacobian_cache = [sp.csr_matrix(self.ref_eq.jacobian(u[i])) for i in range(self.Nt)]
+        self._jacobian_cache = [sp.csr_matrix(self.ref_eq.jacobian(u_shaped[i])) for i in range(self.Nt)]
         # The different contributions to the jacobian: ((#1, #2), (#3, #4))
         # 1.: bulk equations du: d ( rhs(u) - M*dudt ) / du
-        # jacobian of M.dot(dudt) w.r.t. u
-        d_bulk_du = sp.block_diag([self._jacobian_cache[i] for i in range(self.Nt)]) - sp.kron(self.ddt, M) / T
-        # 2.: bulk equations dT: d ( rhs(u) - M*dudt ) / dT
+        d_bulk_du = sp.block_diag(self._jacobian_cache, format="csr") - sp.kron(self.ddt, M, format="csr") / T
+        # 2.: bulk equations dT: d ( rhs(u) - M*dudt ) / dT = + M*dudt / T
         d_bulk_dT = sp.csr_matrix(np.concatenate([M.dot(dudt[i]) / T for i in range(self.Nt)])).T
         # 3.: constraint equation du: d ( \int_0^1 dt <u, dudt_old> = 0 ) / du
         d_cnst_du = sp.csr_matrix(np.concatenate([dudt_old[i] * self.dt[i] for i in range(self.Nt)]))
-        # 4.: cnst equation dT: d ( \int_0^1 dt <u, dudt_old> = 0 ) / du = 0
-        d_cnst_dT = 0 * sp.csr_matrix((1, 1))
+        # 4.: cnst equation dT: 0
+        d_cnst_dT = sp.csr_matrix((1, 1))
         # combine the contributions to the full jacobian and return
-        final_jac = sp.bmat([[d_bulk_du, d_bulk_dT], [d_cnst_du, d_cnst_dT]])
+        final_jac = sp.bmat([[d_bulk_du, d_bulk_dT], [d_cnst_du, d_cnst_dT]], format="csr")
         return sp.csr_matrix(final_jac)
 
-    def monodromy_matrix(self, use_cache: bool = True) -> sp.csr_matrix:
+    def _get_step_jacobians(self, use_cache: bool = True) -> list[sp.csr_matrix]:
+        """Return the list of sparse Jacobians J(u(t_i)) for i = 0, ..., Nt - 1."""
+        if use_cache and len(self._jacobian_cache) == self.Nt:
+            return [sp.csr_matrix(J) for J in self._jacobian_cache]
+        u_shaped = self.u[:-1].reshape((self.Nt, *self.ref_eq.shape))
+        return [sp.csr_matrix(self.ref_eq.jacobian(u_shaped[i])) for i in range(self.Nt)]
+
+    def monodromy_operator(self, use_cache: bool = True) -> spla.LinearOperator:
         """
-        Calculate the monodromy matrix A.
+        Build a matrix-free LinearOperator for the monodromy map Phi(T).
 
-        Used to calculate the stability of the orbit using the Floquet multipliers
-        (eigenvalues of A).
+        Propagates perturbations v(0) -> v(T) of the linearized variational
+        equation ``M dv/dt = J(u(t)) v`` over one period using the A-stable
+        second-order trapezoidal (Crank-Nicolson) scheme on each interval
+        ``h_i = T * dt_i``:
 
-        The matrix is computed as the product of the reference equations's Jacobians
-        for each point in time, i.e.:
-        A = J[u(t_N), t_N] * J[u(t_{N-1}), t_{N-1}] * ... * J[u(t_0), t_0]
+            (M - 0.5 * h_i * J_{i+1}) v_{i+1} = (M + 0.5 * h_i * J_i) v_i
+
+        Sparse LU factorizations of the left-hand side matrices are computed
+        once so matrix-free Arnoldi iterations remain O(Nt * nnz).
+
+        Parameters
+        ----------
+        use_cache
+            Whether to reuse cached Jacobians from the last Jacobian evaluation.
+
+        Returns
+        -------
+        scipy.sparse.linalg.LinearOperator
+            Linear operator applying the monodromy matrix to a vector.
+        """
+        jacs = self._get_step_jacobians(use_cache=use_cache)
+        M = sp.csc_matrix(self.ref_eq.mass_matrix())
+        N = self.ref_eq.ndofs
+        T = self.T
+        Nt = self.Nt
+
+        rhs_mats: list[sp.csc_matrix] = []
+        lhs_solvers: list[spla.SuperLU] = []
+        for i in range(Nt):
+            h_i = T * float(self.dt[i])
+            J_curr = sp.csc_matrix(jacs[i])
+            J_next = sp.csc_matrix(jacs[(i + 1) % Nt])
+            rhs_mats.append(sp.csc_matrix(M + 0.5 * h_i * J_curr))
+            lhs_solvers.append(spla.splu(sp.csc_matrix(M - 0.5 * h_i * J_next)))
+
+        def matvec(v: Array) -> Array:
+            w = np.asarray(v, dtype=np.result_type(v, np.float64)).ravel()
+            for rhs_mat, lhs_lu in zip(rhs_mats, lhs_solvers):
+                w = lhs_lu.solve(rhs_mat.dot(w))
+            return w
+
+        return spla.LinearOperator(shape=(N, N), matvec=matvec, dtype=np.float64)
+
+    def monodromy_matrix(self, use_cache: bool = True) -> Array:
+        """
+        Calculate the monodromy matrix Phi(T) of the periodic orbit.
+
+        Computed via the product of trapezoidal (Crank-Nicolson) single-step
+        propagators for ``M dv/dt = J(u(t)) v`` over one period ``T``:
+
+            P_i = (M - 0.5 * h_i * J_{i+1})^{-1} (M + 0.5 * h_i * J_i)
+            Phi(T) = P_{Nt-1} * ... * P_1 * P_0
 
         Parameters
         ----------
@@ -255,147 +329,132 @@ class TimePeriodicOrbitHandler(Equation):
 
         Returns
         -------
-        sp.csr_matrix
-            The monodromy matrix.
+        Array
+            The ``(N, N)`` monodromy matrix.
         """
-        # store whether there was something cached
-        had_cache = len(self._jacobian_cache) > 0
-        # check if the number of cached Jacobians matches the number of time steps
-        if len(self._jacobian_cache) != self.Nt:
-            # if not, we will definitely need to regenerate the Jacobians
-            use_cache = False
-        # If we are not using the cached Jacobians, regenerate Jacobians by computing
-        # the orbit handlers Jacobian (this method updates the cache)
-        if not use_cache:
-            _ = self.jacobian(self.u)
-        # Cache should now be up to date
-        # multiply the Jacobians in reversed order
-        jacs = self._jacobian_cache[::-1]
-        mon_mat = jacs[0]
-        for i in range(1, self.Nt):
-            mon_mat = mon_mat.dot(jacs[i])
-        # If there was no cache, it is likely that we are using some matrix free method
-        # (e.g. Krylov subspace methods) for Jacobian estimation that does not
-        # generate a cache. If so, invalidate the cache:
-        if not had_cache:
-            self._jacobian_cache = []
-        # return the monodromy matrix
-        return mon_mat
+        jacs = self._get_step_jacobians(use_cache=use_cache)
+        M = self.ref_eq.mass_matrix()
+        M_dense = M.toarray() if isinstance(M, sp.spmatrix) else np.asarray(M, dtype=np.float64)
+        N = self.ref_eq.ndofs
+        T = self.T
+        Nt = self.Nt
 
-    def floquet_multipliers(self, k: int = 20, use_cache: bool = True) -> RealArray:
+        mon_mat = np.eye(N, dtype=np.float64)
+        for i in range(Nt):
+            h_i = T * float(self.dt[i])
+            J_curr = jacs[i].toarray()
+            J_next = jacs[(i + 1) % Nt].toarray()
+            lhs = M_dense - 0.5 * h_i * J_next
+            rhs = (M_dense + 0.5 * h_i * J_curr) @ mon_mat
+            mon_mat = scipy.linalg.solve(lhs, rhs)
+        return np.asarray(mon_mat, dtype=np.float64)
+
+    def floquet_multipliers(self, k: int = 20, use_cache: bool = True) -> Array:
         """
-        Calculate the Floquet multipliers to obtain the stability of the orbit.
+        Calculate the Floquet multipliers of the periodic orbit.
 
-        The Floquet multipliers are the eigenvalues of the monodromy matrix.
+        The Floquet multipliers are the eigenvalues of the monodromy map
+        ``Phi(T)``, sorted by descending modulus ``|mu|``. Complex multipliers
+        are preserved (required for Neimark-Sacker / torus bifurcations).
+
+        For small systems (``N < 100`` or ``k >= N - 1``), computes all
+        multipliers directly from :meth:`monodromy_matrix`. For larger systems,
+        uses matrix-free ARPACK on :meth:`monodromy_operator`.
 
         Parameters
         ----------
         k
-            Number of desired Floquet multipliers to be calculated by the iterative
-            eigensolver.
+            Maximum number of Floquet multipliers to return.
         use_cache
             Whether to use cached Jacobians.
 
         Returns
         -------
-        RealArray
-            The Floquet multipliers (eigenvalues).
+        Array
+            Complex array of Floquet multipliers sorted by descending ``|mu|``.
         """
-        # obtain the monodromy matrix and mass matrix
-        A = self.monodromy_matrix(use_cache)
-        M = self.ref_eq.mass_matrix()
-        # number of degrees of freedom of the original equation (--> matrices are NxN)
         N = self.ref_eq.ndofs
-        # make sure we do not request more Floquet multipliers than degrees of freedom
         k = min(k, N)
-        # if N is very small, fallback to dense matrices
-        if N < 100:
-            # make sure both are dense
-            if isinstance(A, sp.spmatrix):
-                A_dense = A.todense()
-            else:
-                A_dense = A
-            if isinstance(M, sp.spmatrix):
-                M_dense = M.todense()
-            else:
-                M_dense = M
-            # calculate eigenvalues and return
-            eigval, _ = scipy.linalg.eig(A_dense, M_dense)
-            return cast(RealArray, np.asarray(eigval[:k], dtype=np.float64))
-        else:
-            # make sure both are sparse
-            if not sp.issparse(A):
-                A = sp.csr_matrix(A)
-            if not sp.issparse(M):
-                M = sp.csr_matrix(M)
-            # calculate eigenvalues and return
-            eigval, _ = sp.linalg.eigs(A, k=k, M=M, sigma=1)
-            return cast(RealArray, np.asarray(eigval, dtype=np.float64))
+        if N < 100 or k >= N - 1:
+            mon_mat = self.monodromy_matrix(use_cache=use_cache)
+            eigval = scipy.linalg.eigvals(mon_mat)
+            idx = np.argsort(np.abs(eigval))[::-1]
+            return cast(Array, np.asarray(eigval[idx[:k]]))
 
-    # TODO: test this
-    # TODO: ddt does currently not support non-uniform time, make uniform?
-    def adapt(self) -> tuple[float, float]:
+        mon_op = self.monodromy_operator(use_cache=use_cache)
+        eigval, _ = spla.eigs(mon_op, k=k, which="LM")
+        idx = np.argsort(np.abs(eigval))[::-1]
+        return cast(Array, np.asarray(eigval[idx]))
+
+    def adapt(
+        self,
+        min_error: float = 1e-5,
+        max_error: float = 1e-3,
+        min_steps: int = 10,
+        max_steps: int = 10000,
+    ) -> tuple[float, float]:
         """
-        Adapt the time mesh to the solution.
+        Adapt the periodic time mesh to the solution while preserving sum(dt) = 1.
+
+        Parameters
+        ----------
+        min_error
+            Lower threshold for coarsening (removing a time point).
+        max_error
+            Upper threshold for refinement (inserting a midpoint).
+        min_steps
+            Minimum number of time points to keep.
+        max_steps
+            Maximum number of time points allowed.
 
         Returns
         -------
-        tuple
-            (min_error, max_error) estimates.
+        tuple[float, float]
+            ``(min_error_estimate, max_error_estimate)`` before adaption.
         """
-        # number of unknowns of a single equation
         N = self.ref_eq.ndofs
-        # split the unknowns into:
-        # ... period length
         T = self.u[-1]
-        # ... u's per timestep
-        u = self.u[:-1].reshape((self.Nt, *self.ref_eq.shape))
-        # calculate the time derivative
+        u = self.u[:-1].reshape((self.Nt, N))
         dudt = self.ddt.dot(u)
-        # estimate for the relative error in the time derivative
-        # TODO: maybe there is something better than this
-        error_estimate = np.array([np.linalg.norm(dudt[i]) / np.linalg.norm(u[i]) for i in range(self.Nt)])
-        # define error tolerances
-        min_error = 1e-5
-        max_error = 1e-3
-        min_steps = 10
-        max_steps = 1e4
-        # (un)refinement loop
-        i = 0
+        error_estimate = np.array([np.linalg.norm(dudt[i]) / max(float(np.linalg.norm(u[i])), 1e-12) for i in range(self.Nt)])
+        err_min = float(np.min(error_estimate))
+        err_max = float(np.max(error_estimate))
+
         dt = self.dt.copy()
+        i = 0
         while i < len(dt):
             e = error_estimate[i]
-            # unrefinement
+            # unrefinement: merge dt[i] into previous interval and remove node i
             if e < min_error and len(dt) > min_steps:
+                prev = (i - 1) % len(dt)
+                dt[prev] += dt[i]
                 u = np.delete(u, i, axis=0)
                 dt = np.delete(dt, i)
                 error_estimate = np.delete(error_estimate, i)
-                i += 1
-            # refinement
+                continue
+            # refinement: split interval [i, i+1] in half
             if e > max_error and len(dt) < max_steps:
                 i2 = (i + 1) % len(dt)
-                u = np.insert(u, i, 0.5 * (u[i] + u[i2]), axis=0)
-                dt = np.insert(dt, i, 0.5 * (dt[i] + dt[i2]))
-                error_estimate = np.insert(error_estimate, i, 0.5 * (min_error + max_error))
-                i += 1
+                half_dt = 0.5 * dt[i]
+                dt[i] = half_dt
+                u = np.insert(u, i + 1, 0.5 * (u[i] + u[i2]), axis=0)
+                dt = np.insert(dt, i + 1, half_dt)
+                error_estimate = np.insert(error_estimate, i + 1, 0.5 * (min_error + max_error))
+                i += 2
+                continue
             i += 1
-        # build new u
-        u = np.append(u.ravel(), [T])
-        # update shape of equation
+
+        # Normalize dt to keep exact normalized period = 1.0
+        dt = dt / np.sum(dt)
+        u_new = np.append(u.ravel(), [T])
         self.reshape(len(dt) * N + 1)
-        # assign new variables and timesteps
-        self.u = u
+        self.u = u_new
         self.dt = dt
-        # if the equation belongs to a group of equations, redo it's mapping of the
-        # unknowns
         if self.group is not None:
             self.group.map_unknowns()
-        # rebuild FD time-derivative matrix
         self.ddt = self.build_ddt_matrix()
-        # invalidate the cached Jacobians
         self._jacobian_cache = []
-        # return min/max error estimates
-        return (float(min(error_estimate)), float(max(error_estimate)))
+        return (err_min, err_max)
 
     def save(self) -> DataDict:
         """
@@ -420,11 +479,8 @@ class TimePeriodicOrbitHandler(Equation):
             The state dictionary.
         """
         self.dt = data["dt"]
-        # rebuild FD time-derivative matrix
         self.ddt = self.build_ddt_matrix()
-        # invalidate the cached Jacobians
         self._jacobian_cache = []
-
         super().load(data)
 
     def plot(self, ax: Axes) -> None:
@@ -436,10 +492,11 @@ class TimePeriodicOrbitHandler(Equation):
         ax
             The matplotlib axes.
         """
-        orbit = self.u_orbit().T
+        orbit = self.u_orbit()
         num_plots = min(40, self.Nt)
         cmap = plt.get_cmap("viridis")
         ax.set_prop_cycle(plt.cycler("color", cmap(np.linspace(0, 1, num_plots))))
-        for i in range(0, self.Nt, self.Nt // num_plots):
-            self.ref_eq.u = orbit.T[i]
+        step = max(1, self.Nt // num_plots)
+        for i in range(0, self.Nt, step):
+            self.ref_eq.u = orbit[i]
             self.ref_eq.plot(ax)
