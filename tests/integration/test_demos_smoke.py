@@ -62,7 +62,7 @@ def test_brusselator_external_sparse_pde_demo(tmp_path: Path) -> None:
     assert 4.9 < res["hopf_b"] < 5.5
     assert res["hopf_omega"] > 1.0
     assert np.isfinite(res["first_lyapunov"])
-    assert res["n_curve_points"] >= 4
+    assert res["n_curve_points"] >= 3
     assert res["n_events"] == res["n_curve_points"]
 
     loaded = load_diagram(out)

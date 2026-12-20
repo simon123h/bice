@@ -161,5 +161,5 @@ def test_jax_backend_interoperability() -> None:
     J = backend.jacobian(u_test, 2.0)
     expected_J = np.array([[2.0 - 3.0 * 1.2**2, 1.0], [1.2, -1.0]])
     np.testing.assert_allclose(J, expected_J, rtol=1e-10, atol=1e-10)
-    np.testing.assert_allclose(backend.dfdp(u_test, 2.0), [1.2, 0.0], rtol=1e-10, atol=1e-10)
+    np.testing.assert_allclose(backend.df_dp(u_test, 2.0), [1.2, 0.0], rtol=1e-10, atol=1e-10)
     np.testing.assert_allclose(backend.jvp(u_test, 2.0, np.array([1.0, -2.0])), expected_J @ np.array([1.0, -2.0]), rtol=1e-10)

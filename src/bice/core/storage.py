@@ -361,7 +361,11 @@ def save_diagram(
     for idx, arrays in enumerate(branch_arrays):
         grp = branches_grp.create_group(f"b{idx}")
         for k, arr in arrays.items():
-            grp.create_dataset(k, data=arr)
+            # Zarr v3 uses create_array; Zarr v2 uses create_dataset
+            if hasattr(grp, "create_array"):
+                grp.create_array(k, data=arr)
+            else:
+                grp.create_dataset(k, data=arr)
     return target
 
 
