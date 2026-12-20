@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Callable, Iterator, Mapping
-from typing import Any, Protocol, cast, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol, cast, runtime_checkable
 
 import numpy as np
 import scipy.sparse as sp
@@ -22,6 +22,9 @@ from .problem import ProblemSettings
 from .solution import BifurcationDiagram, Solution
 from .solvers import AbstractNewtonSolver, EigenSolver, MyNewtonSolver
 from .types import Array, ArrayLike, DataDict, Matrix
+
+if TYPE_CHECKING:
+    from .storage import CheckpointPolicy, EventEmitter, ObservableRecorder
 
 
 class ParameterLens:
@@ -484,6 +487,12 @@ class ContinuationProblem:
         self.history: StateHistory = StateHistory(self)
         #: Bifurcation diagram storing branches and solutions
         self.bifurcation_diagram: BifurcationDiagram = BifurcationDiagram()
+        #: Optional multi-observable recorder executed after each continuation step
+        self.observable_recorder: ObservableRecorder | None = None
+        #: Optional structured event bus for step / bifurcation / checkpoint hooks
+        self.event_emitter: EventEmitter | None = None
+        #: Optional policy controlling per-step state retention and disk checkpoints
+        self.checkpoint_policy: CheckpointPolicy | None = None
 
     @classmethod
     def from_jax(
@@ -760,6 +769,11 @@ class ContinuationProblem:
             tol = self.settings.eigval_zero_tolerance
             sol.nunstable_eigenvalues = len([ev for ev in eigenvalues if np.real(ev) > tol])
             sol.nunstable_imaginary_eigenvalues = len([ev for ev in eigenvalues if np.real(ev) > tol and abs(np.imag(ev)) > tol])
+
+        if self.observable_recorder is not None or self.checkpoint_policy is not None or self.event_emitter is not None:
+            from .storage import apply_step_hooks
+
+            apply_step_hooks(self, sol, branch)
 
     def new_branch(self) -> None:
         """Start a new branch in ``self.bifurcation_diagram`` and clear history."""

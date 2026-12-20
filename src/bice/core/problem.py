@@ -17,6 +17,8 @@ from .solvers import EigenSolver, NewtonKrylovSolver
 from .types import Array, ArrayLike, Axes, DataDict, Matrix
 
 if TYPE_CHECKING:
+    from bice.core.storage import CheckpointPolicy, EventEmitter, ObservableRecorder
+
     from .continuation_problem import ParameterLens
 
 
@@ -59,6 +61,12 @@ class Problem:
         #: The continuation parameter is defined either by a ParameterLens or by
         #: passing an (object, attribute_name) tuple
         self.continuation_parameter: tuple[object, str] | ParameterLens | None = None
+        #: Optional multi-observable recorder executed after each continuation step
+        self.observable_recorder: ObservableRecorder | None = None
+        #: Optional structured event bus for step / bifurcation / checkpoint hooks
+        self.event_emitter: EventEmitter | None = None
+        #: Optional policy controlling per-step state retention and disk checkpoints
+        self.checkpoint_policy: CheckpointPolicy | None = None
 
     @property
     def ndofs(self) -> int:
@@ -307,6 +315,13 @@ class Problem:
             # right direction
             self.u = u_old
             self.set_continuation_parameter(p_old)
+            if converged:
+                sol = branch.solutions[-1]
+        # invoke optional observable / checkpoint / event hooks
+        if self.observable_recorder is not None or self.checkpoint_policy is not None or self.event_emitter is not None:
+            from .storage import apply_step_hooks
+
+            apply_step_hooks(self, sol, branch)
 
     @property
     def continuation_parameter_name(self) -> str | None:

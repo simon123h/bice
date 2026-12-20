@@ -280,3 +280,40 @@ def test_diagram_storage_optional_backends(tmp_path: Path, pkg: str, fmt: str, f
     assert len(loaded.active_branch.solutions) == 2
     assert loaded.active_branch.solutions[1].observables["energy"] == pytest.approx(1.8)
     np.testing.assert_allclose(loaded.active_branch.solutions[1].data["u"], [1.0, 0.8])
+
+
+def test_continuation_problem_auto_fires_step_hooks(tmp_path: Path) -> None:
+    """ContinuationProblem.continuation_step automatically invokes recorder, policy, and emitter."""
+    from bice import ContinuationProblem, ParameterSet
+
+    prob = ContinuationProblem(
+        F=lambda u, p: p["r"] * u - u**3,
+        u0=np.array([1.0]),
+        params=ParameterSet(r=1.0),
+        param="r",
+    )
+    prob.continuation_stepper.ds = 0.2
+    prob.observable_recorder = ObservableRecorder({"u_sq": lambda pr: float(pr.u[0] ** 2)})
+    prob.checkpoint_policy = CheckpointPolicy(every_n_steps=2, keep_bifurcations=True, checkpoint_dir=tmp_path, format="npz")
+    events: list[ContinuationEvent] = []
+    emitter = EventEmitter()
+    emitter.on("step", events.append)
+    emitter.on("checkpoint", events.append)
+    prob.event_emitter = emitter
+
+    prob.continuation_step()  # step 0 -> keep state & checkpoint
+    prob.continuation_step()  # step 1 -> drop state, no checkpoint
+    prob.continuation_step()  # step 2 -> keep state & checkpoint
+
+    sols = prob.bifurcation_diagram.active_branch.solutions
+    assert len(sols) == 3
+    assert "u_sq" in sols[0].observables
+    assert sols[0].data != {}
+    assert sols[1].data == {}
+    assert sols[2].data != {}
+
+    step_events = [e for e in events if e.kind == "step"]
+    ckpt_events = [e for e in events if e.kind == "checkpoint"]
+    assert len(step_events) == 3
+    assert len(ckpt_events) == 2
+    assert Path(ckpt_events[0].extra["path"]).exists()

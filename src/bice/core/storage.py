@@ -399,3 +399,72 @@ def load_diagram(path: str | Path, format: StorageFormat = "auto") -> Bifurcatio
         b_arrays = {k: np.asarray(grp[k]) for k in grp.keys()}
         branches.append(_deserialize_branch(b_meta, b_arrays))
     return _apply_diagram_metadata(meta, branches)
+
+
+def apply_step_hooks(problem: Any, sol: Solution, branch: Branch) -> None:
+    """
+    Execute optional ``observable_recorder``, ``checkpoint_policy``, and ``event_emitter`` hooks.
+
+    Shared by :meth:`Problem.continuation_step` and
+    :meth:`ContinuationProblem.continuation_step`. Zero-overhead no-op when all
+    three attributes are ``None``.
+    """
+    recorder: ObservableRecorder | None = getattr(problem, "observable_recorder", None)
+    policy: CheckpointPolicy | None = getattr(problem, "checkpoint_policy", None)
+    emitter: EventEmitter | None = getattr(problem, "event_emitter", None)
+    if recorder is None and policy is None and emitter is None:
+        return
+
+    step_idx = len(branch.solutions) - 1
+    if recorder is not None:
+        sol.observables = recorder.record(problem)
+
+    is_bif = sol.is_bifurcation()
+    bif_type = sol.bifurcation_type() or None
+
+    if policy is not None:
+        keep = policy.should_save_state(step_idx, is_bifurcation=is_bif)
+        if not keep:
+            sol.data = {}
+        elif policy.checkpoint_dir is not None:
+            ext = {"hdf5": ".h5", "zarr": ".zarr", "npz": ".npz"}.get(policy.format, ".npz")
+            ckpt_path = Path(policy.checkpoint_dir) / f"checkpoint_b{branch.id}_s{step_idx}{ext}"
+            saved = save_diagram(problem.bifurcation_diagram, ckpt_path, format=policy.format, include_states=True)
+            if emitter is not None:
+                emitter.emit(
+                    ContinuationEvent(
+                        kind="checkpoint",
+                        step=step_idx,
+                        parameter=sol.p,
+                        norm=sol.norm,
+                        branch_id=branch.id,
+                        observables=sol.observables,
+                        bifurcation_type=bif_type,
+                        extra={"path": str(saved)},
+                    )
+                )
+
+    if emitter is not None:
+        emitter.emit(
+            ContinuationEvent(
+                kind="step",
+                step=step_idx,
+                parameter=sol.p,
+                norm=sol.norm,
+                branch_id=branch.id,
+                observables=sol.observables,
+                bifurcation_type=bif_type,
+            )
+        )
+        if is_bif:
+            emitter.emit(
+                ContinuationEvent(
+                    kind="bifurcation",
+                    step=step_idx,
+                    parameter=sol.p,
+                    norm=sol.norm,
+                    branch_id=branch.id,
+                    observables=sol.observables,
+                    bifurcation_type=bif_type,
+                )
+            )
