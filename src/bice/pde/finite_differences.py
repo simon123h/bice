@@ -195,6 +195,49 @@ class FiniteDifferencesEquation(PartialDifferentialEquation):
         # return the resulting list of FD matrices
         return self.ddx_1d
 
+    def set_stencil_sparsity(self, max_derivative_order: int = 2) -> sp.csc_matrix:
+        """
+        Configure ``jacobian_sparsity`` from the built FD differentiation operators.
+
+        Constructs the structural sparsity pattern induced by spatial derivatives
+        up to ``max_derivative_order`` (assuming arbitrary local coupling between
+        field variables at the same spatial node), enabling ``O(bandwidth)``
+        graph-colored sparse finite-difference Jacobians.
+
+        Parameters
+        ----------
+        max_derivative_order
+            Highest spatial derivative order appearing in ``rhs`` (e.g., ``2``
+            for reaction-diffusion, ``4`` for Swift-Hohenberg or Cahn-Hilliard).
+
+        Returns
+        -------
+        sp.csc_matrix
+            The configured sparsity pattern.
+        """
+        if self.laplace is None:
+            raise RuntimeError("Call build_FD_matrices() before set_stencil_sparsity().")
+        L_mat = self.laplace.Q if isinstance(self.laplace, AffineOperator) else self.laplace
+        L_csr = sp.csr_matrix(L_mat)
+        n_spatial = L_csr.shape[0]
+        base = sp.eye(n_spatial, format="csr") + sp.csr_matrix(np.abs(L_csr))
+        power = max(1, (max_derivative_order + 1) // 2)
+        spatial_pattern = base
+        for _ in range(power - 1):
+            spatial_pattern = spatial_pattern @ base
+        spatial_pattern.eliminate_zeros()
+
+        # If the equation has multiple coupled field variables (nvars, *grid_shape),
+        # allow full coupling across variables on the spatial stencil.
+        nvars = self.ndofs // n_spatial
+        if nvars > 1:
+            full_pattern = sp.kron(np.ones((nvars, nvars)), spatial_pattern, format="csc")
+        else:
+            full_pattern = spatial_pattern.tocsc()
+
+        self.jacobian_sparsity = full_pattern
+        return full_pattern
+
     def jacobian(self, u: Array) -> Matrix:
         """
         Calculate the Jacobian of the equation.
@@ -210,7 +253,8 @@ class FiniteDifferencesEquation(PartialDifferentialEquation):
             The Jacobian matrix, typically as a CSR sparse matrix.
         """
         # FD Jacobians are typically sparse, so we convert to a sparse matrix
-        return sp.csr_matrix(super().jacobian(u))
+        J = super().jacobian(u)
+        return J if sp.issparse(J) else sp.csr_matrix(J)
 
     @profile
     def adapt(self) -> tuple[float, float] | None:

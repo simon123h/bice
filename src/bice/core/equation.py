@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
 import scipy.sparse as sp
 
+from .derivatives import color_sparsity_pattern, dense_fd_jacobian, sparse_fd_jacobian
 from .profiling import profile
 from .types import Array, Axes, DataDict, Matrix, Shape
 
@@ -54,6 +57,34 @@ class Equation:
         #: variables accordingly. Otherwise, they only have the dimension of this
         #: equation.
         self.is_coupled = False
+        #: Optional Jacobian sparsity pattern; when set, finite-difference
+        #: Jacobians use graph-colored sparse differentiation instead of dense O(N).
+        self._jacobian_sparsity: sp.csc_matrix | None = None
+        self._jacobian_colors: np.ndarray[Any, np.dtype[np.intp]] | None = None
+
+    @property
+    def jacobian_sparsity(self) -> sp.csc_matrix | None:
+        """
+        Return the optional Jacobian sparsity pattern for colored sparse FD.
+
+        Returns
+        -------
+        sp.csc_matrix or None
+            Sparsity pattern matrix, or None if dense FD should be used.
+        """
+        return self._jacobian_sparsity
+
+    @jacobian_sparsity.setter
+    def jacobian_sparsity(self, sparsity: Matrix | None) -> None:
+        """Set the Jacobian sparsity pattern and invalidate cached column colors."""
+        if sparsity is None:
+            self._jacobian_sparsity = None
+            self._jacobian_colors = None
+        else:
+            S = sp.csc_matrix(sparsity)
+            S.eliminate_zeros()
+            self._jacobian_sparsity = S
+            self._jacobian_colors = None
 
     @property
     def ndofs(self) -> int:
@@ -127,7 +158,11 @@ class Equation:
         """
         Calculate the Jacobian J = d rhs(u) / du for the unknowns u.
 
-        Defaults to automatic calculation of the Jacobian using finite differences.
+        Defaults to automatic calculation using finite differences with optimal
+        scaled perturbation sizes. When :attr:`jacobian_sparsity` is set (and
+        the equation is uncoupled), uses Curtis-Powell-Reid graph-colored sparse
+        finite differences in ``O(num_colors)`` RHS evaluations without
+        allocating a dense ``N x N`` matrix.
 
         Parameters
         ----------
@@ -137,38 +172,20 @@ class Equation:
         Returns
         -------
         Matrix
-            The Jacobian matrix.
+            The Jacobian matrix (sparse CSR if ``jacobian_sparsity`` is set,
+            dense array otherwise).
         """
-        eps = 1e-10  # the finite perturbation size
-        use_central_differences = False  # use central or forward differences?
-        N = u.size
-        J = np.zeros((N, N), dtype=u.dtype)
-        # uncoupled equations require u to be reshaped the self.shape before calling
-        # rhs(u)
         shape = u.shape if self.is_coupled else self.shape
-        # make a copy of the unknowns
-        u1 = u.copy().ravel()
-        if use_central_differences:
-            # perturb every degree of freedom and calculate Jacobian using central FD
-            for i in np.arange(N):
-                k = u1[i]
-                u1[i] = k + eps
-                f1 = self.rhs(u1.reshape(shape)).ravel()
-                u1[i] = k - eps
-                f2 = self.rhs(u1.reshape(shape)).ravel()
-                J[i] = (f1 - f2) / (2 * eps)
-                u1[i] = k
-        else:  # use forward differences
-            # reference rhs for unperturbed u
-            f0 = self.rhs(u.reshape(shape)).ravel()
-            # perturb every degree of freedom and calculate Jacobian using FD
-            for i in np.arange(N):
-                k = u1[i]
-                u1[i] = k + eps
-                f1 = self.rhs(u1.reshape(shape)).ravel()
-                J[i] = (f1 - f0) / eps
-                u1[i] = k
-        return J.T
+
+        def f_flat(u_vec: Array) -> Array:
+            return self.rhs(u_vec.reshape(shape)).ravel()
+
+        if not self.is_coupled and self._jacobian_sparsity is not None and self._jacobian_sparsity.shape == (u.size, u.size):
+            if self._jacobian_colors is None:
+                self._jacobian_colors = color_sparsity_pattern(self._jacobian_sparsity)
+            return sparse_fd_jacobian(f_flat, u.ravel(), self._jacobian_sparsity, colors=self._jacobian_colors)
+
+        return dense_fd_jacobian(f_flat, u.ravel())
 
     def mass_matrix(self) -> Matrix:
         """

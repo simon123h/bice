@@ -1,5 +1,14 @@
 """The 'core' package contains all of bice's basic functionality."""
 
+from .derivatives import (
+    JAXDerivativeBackend,
+    color_sparsity_pattern,
+    dense_fd_jacobian,
+    directional_d2f,
+    directional_d3f,
+    directional_jvp,
+    sparse_fd_jacobian,
+)
 from .equation import Equation, EquationGroup
 from .problem import Problem
 from .profiling import Profiler, profile
@@ -26,6 +35,13 @@ __all__ = [
     "BorderedLinearSolver",
     "DirectBorderedLinearSolver",
     "KellerBorderedLinearSolver",
+    "JAXDerivativeBackend",
+    "color_sparsity_pattern",
+    "dense_fd_jacobian",
+    "sparse_fd_jacobian",
+    "directional_jvp",
+    "directional_d2f",
+    "directional_d3f",
     "profile",
     "Profiler",
 ]

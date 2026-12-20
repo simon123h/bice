@@ -29,6 +29,10 @@ dependencies = [
 "Homepage" = "https://github.com/simon123h/bice"
 
 [project.optional-dependencies]
+jax = [
+    "jax",
+    "jaxlib",
+]
 dev = [
     "pytest",
     "pytest-cov",
