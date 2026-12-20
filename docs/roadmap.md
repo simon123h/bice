@@ -18,7 +18,7 @@ flowchart TD
     P15["Phase 1.5: Test & Benchmark Safety Net (Done)"]
     P2["Phase 2: Codim-1 & Codim-2 Bifurcation Analysis (Done)"]
     P3["Phase 3: Periodic Orbits & Floquet Stability (Done)"]
-    P4["Phase 4: Scale, Persistence & Ecosystem"]
+    P4["Phase 4: Scale, Persistence & Ecosystem (Done)"]
     P5["Phase 5: Companion Web UI Suite (Vue 3 + TypeScript)"]
 
     P1 --> P15
@@ -102,7 +102,7 @@ Bring limit-cycle continuation and stability analysis to production quality for 
 
 ---
 
-## Phase 4: Scale, Persistence & Ecosystem
+## Phase 4: Scale, Persistence & Ecosystem *(Completed)*
 
 Enable large-scale 2D/3D PDE workflows, external ecosystem integration, and clean interfaces for downstream visualization.
 
