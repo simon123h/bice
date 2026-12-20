@@ -7,7 +7,7 @@ This document outlines the strategic roadmap for evolving **_bice_** into a mode
 - **Headless-First Numerics Core**: _bice_ is designed first and foremost as a headless, scriptable, HPC-friendly continuation and bifurcation library. Existing lightweight `matplotlib` plotting helpers remain available for quick inspection, but long-term visualization and interactive controls belong outside the solver core (either as optional extras or inside the companion UI package).
 - **Separate Web-Based UI Suite**: Once the headless numerical core, multi-observable recorders, and disk-backed diagram formats are mature, a full-featured interactive web UI suite (Vue 3 Composition API + TypeScript over a thin local API/WebSocket layer) will be built as a separate companion package on top of _bice_.
 - **Core Capabilities**: Robust numerical continuation, stability analysis, bifurcation detection/localization, normal forms, branch switching, codim-2 tracking, and periodic orbit analysis for ODEs, DAEs, and spatially discretized PDEs.
-- **Discretization-Agnostic Core**: Built-in finite-difference and pseudospectral helpers remain first-class for rapid prototyping, while Finite Element Method (FEM) discretization stays explicitly out of scope. Instead, _bice_ exposes a clean protocol-based core so external solvers (**FEniCSx**, **Firedrake**, **scikit-fem**, **Dedalus**, **JAX**, custom C++/Cython codes) can plug directly into _bice_'s continuation engine.
+- **Focused Core, Pluggable Supporting Ecosystem**: _bice_ concentrates strictly on doing continuation, stability, bifurcation analysis, normal forms, and periodic-orbit methods well. Non-core supporting concerns—**spatial discretization** (FEM, spectral, FV, complex FD meshes) and **general-purpose ODE/DAE time-stepping**—are offloaded to specialized external libraries via thin, library-agnostic protocols and adapters without committing to any single library (e.g., **FEniCSx**, **Firedrake**, **scikit-fem**, **Dedalus**, `findiff` for discretization; `scipy.integrate`, **Diffrax**, **SUNDIALS/Assimulo** for time integration; **JAX** for AD). Existing `bice.pde` and `bice.time_steppers` remain as lightweight built-in fallbacks for quick prototyping rather than expanding into standalone PDE/ODE frameworks.
 - **Active Execution Tracking**: Concrete bugs and near-term tasks are tracked via [GitHub Milestones & Issues](https://github.com/simon123h/bice/issues).
 
 ## Phased Overview
@@ -92,7 +92,7 @@ Bring limit-cycle continuation and stability analysis to production quality for 
 
 - **Discretization Schemes**:
   - **Orthogonal collocation on Gauss-Legendre points** with adaptive mesh redistribution (for high accuracy on stiff relaxation oscillations and near-homoclinic orbits).
-  - **Multiple shooting** (matrix-free, paired with ODE integrators) for large PDEs where space-time Jacobians are prohibitive.
+  - **Multiple shooting** (matrix-free, via a pluggable **Time-Integrator Adapter Protocol** supporting `scipy.integrate`, **Diffrax**, **SUNDIALS**, or lightweight built-in fallbacks) for large PDEs where space-time Jacobians are prohibitive.
   - **Fourier / Harmonic Balance** for smooth orbits near Hopf points.
 - **Numerically Stable Floquet Multipliers**:
   - Condensed QR / periodic Schur decomposition for collocation and matrix-free Arnoldi on the Poincaré map for shooting (avoiding unstable products of raw Jacobians).
@@ -115,7 +115,7 @@ Enable large-scale 2D/3D PDE workflows, external ecosystem integration, and clea
   - Configurable checkpointing, structured step-event hooks, and disk-backed serialization (HDF5 / Zarr + JSON metadata) enabling both HPC workflows and external UI consumption.
   - Decouple/optionalize `matplotlib` plotting from the headless core.
 - **Ecosystem & Benchmarks**:
-  - Integration guides and examples with **FEniCSx**, **Dedalus**, and **JAX**.
+  - Pluggable adapter guides and examples for external discretizations (**FEniCSx**, **Firedrake**, **scikit-fem**, **Dedalus**), time integrators (**SciPy**, **Diffrax**), and AD (**JAX**).
   - Verified benchmark gallery reproducing canonical literature results (1D/2D Swift-Hohenberg snaking & hexagons, 1D/2D Brusselator Turing/Hopf, FitzHugh-Nagumo traveling waves, Cahn-Hilliard / Thin-Film with constraints, Lorenz / Hodgkin-Huxley periodic orbits & codim-2 diagrams).
 
 ---

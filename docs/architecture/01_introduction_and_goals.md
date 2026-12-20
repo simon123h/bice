@@ -1,20 +1,22 @@
 # 1. Introduction and Goals
 
-_bice_ (Bifurcation Continuation Engine) is a Python package for numerical path continuation and bifurcation analysis.
+_bice_ (Bifurcation Continuation Engine) is a headless-first Python library focused on numerical path continuation and bifurcation analysis for nonlinear dynamical systems (ODEs, DAEs, and spatially discretized PDEs).
 
 ## 1.1 Requirements Overview
 
-- Support for numerical continuation of solutions to nonlinear algebraic equations.
-- Extensibility for different types of discretizations (e.g., Finite Differences, Pseudospectral).
-- Integration with standard scientific Python libraries (NumPy, SciPy).
+- **Core Focus**: Deliver accurate, competitive numerical continuation, stability analysis, bifurcation detection/localization, normal forms, branch switching, codimension-2 continuation, and periodic-orbit analysis.
+- **Pluggable & Library-Agnostic Boundaries**: Offload non-core supporting concerns—spatial discretization, general-purpose ODE/DAE time-stepping, automatic differentiation, sparse direct/iterative solvers, and interactive UI—to specialized external libraries via minimal protocols and adapters, without locking into any single library.
+- **Headless-First Design**: Work seamlessly in scripts, Jupyter notebooks, and headless HPC/cluster environments, while exposing clean persistence and event interfaces for external visualization layers (such as a future companion web UI).
 
 ## 1.2 Quality Goals
 
-- **Correctness**: Numerical results must be accurate.
-- **Ease of Use**: Simple API for users coming from scientific backgrounds.
-- **Maintainability**: Clear separation between core logic, solvers, and discretizations.
+- **Correctness**: Numerical algorithms must be mathematically sound and verified against analytical benchmarks.
+- **Modularity & Pluggability**: Clean protocol boundaries between the continuation core and pluggable backends (discretizations, time integrators, derivative engines, linear solvers, and UIs).
+- **Ease of Use**: Ergonomic Python API for scientific users, with lightweight built-in fallbacks for quick prototyping.
+- **Maintainability**: Keep core scope disciplined so engineering effort stays focused on continuation and bifurcation methods.
 
 ## 1.3 Stakeholders
 
-- Scientific researchers in physics, biology, and chemistry.
-- Students in computational science.
+- Scientific researchers in physics, applied mathematics, biology, chemistry, and engineering.
+- Computational scientists integrating bifurcation analysis into existing simulation codes (FEM, spectral, finite-difference, or AD-based).
+- Students in nonlinear dynamics and computational science.
