@@ -6,11 +6,12 @@ from typing import TYPE_CHECKING, cast
 
 import numpy as np
 import scipy.integrate
+import scipy.sparse as sp
 from scipy.integrate import BDF as ScipyBDF
 
 from bice.core.types import Array, Matrix
 
-from .time_steppers import TimeStepper
+from .time_steppers import TimeStepper, is_identity_mass_matrix, solve_mass_matrix
 
 if TYPE_CHECKING:
     from bice.core.problem import Problem
@@ -20,8 +21,9 @@ class BDF2(TimeStepper):
     """
     Second-order Backward Differentiation Formula (BDF2) scheme.
 
-    An implicit method for the numerical solution of ordinary differential
-    equations. It is particularly well-suited for stiff systems.
+    An implicit method for solving stiff ODEs and DAEs ``M du/dt = rhs(u)``,
+    including systems with singular mass matrices (e.g., algebraic constraints).
+    Uses a first-order implicit Euler startup step when history is unavailable.
     """
 
     def __init__(self, dt: float = 1e-3) -> None:
@@ -42,7 +44,9 @@ class BDF2(TimeStepper):
         Perform a single BDF2 step.
 
         Uses the problem's history to retrieve previous solutions for the
-        multi-step formula.
+        multi-step formula ``M (3 u_{n+1} - 4 u_n + u_{n-1}) = 2 dt rhs(u_{n+1})``.
+        Falls back to an implicit Euler step on startup when no previous
+        solution exists in ``problem.history``.
 
         Parameters
         ----------
@@ -51,31 +55,37 @@ class BDF2(TimeStepper):
         """
         # advance in time
         problem.time += self.dt
-
-        # recover the history (impulsive start, if history is missing)
-        u_1 = problem.u
-        u_2 = problem.history.u(1) if problem.history.length > 1 else u_1
-        # obtain the problem's mass matrix
         M = problem.mass_matrix()
+        u_1 = problem.u.copy()
 
-        def f(u: Array) -> Array:
-            # assemble the system
-            return cast(Array, self.dt * problem.rhs(u) - M.dot(3 * u - 4 * u_1 + u_2))
+        if problem.history.length > 1:
+            u_2 = problem.history.u(1)
 
-        def J(u: Array) -> Matrix:
-            # Jacobian of the system
-            return cast(Matrix, self.dt * problem.jacobian(u) - 3 * M)
+            def f(u: Array) -> Array:
+                return cast(Array, 2.0 * self.dt * problem.rhs(u) - M.dot(3.0 * u - 4.0 * u_1 + u_2))
 
-        # solve it with a Newton solver
-        problem.u = problem.newton_solver.solve(f, problem.u, J)
+            def J(u: Array) -> Matrix:
+                return cast(Matrix, 2.0 * self.dt * problem.jacobian(u) - 3.0 * M)
+
+        else:
+            # Implicit Euler startup step: M (u - u_1) = dt * rhs(u)
+            def f(u: Array) -> Array:
+                return cast(Array, self.dt * problem.rhs(u) - M.dot(u - u_1))
+
+            def J(u: Array) -> Matrix:
+                return cast(Matrix, self.dt * problem.jacobian(u) - M)
+
+        problem.u = problem.newton_solver.solve(f, u_1, J)
 
 
 class BDF(TimeStepper):
     """
     Variable-order Backward Differentiation Formula (BDF) scheme.
 
-    A wrapper around `scipy.integrate.BDF` for adaptive time-stepping
-    with variable order.
+    A wrapper around ``scipy.integrate.BDF`` for adaptive time-stepping
+    with variable order. Supports invertible mass matrices ``M`` via
+    ``du/dt = M^{-1} rhs(u)``, and raises a ``ValueError`` if ``M`` is
+    singular (DAE).
     """
 
     def __init__(self, problem: Problem, dt_max: float = np.inf) -> None:
@@ -111,10 +121,8 @@ class BDF(TimeStepper):
         problem
             The problem instance to step in time.
         """
-        # perform the step
         assert self.bdf is not None
         self.bdf.step()
-        # assign the new variables
         self.dt = float(self.bdf.step_size)
         self.problem.time = float(self.bdf.t)
         self.problem.u = self.bdf.y
@@ -123,20 +131,33 @@ class BDF(TimeStepper):
         """
         Reset the underlying scipy BDF solver instance.
 
-        Useful when the problem state changes significantly.
+        Useful when the problem state changes significantly. Validates that the
+        problem's mass matrix is invertible (not a singular DAE).
         """
+        M = self.problem.mass_matrix()
+        n = self.problem.ndofs
+        name = type(self).__name__
+        use_mass_inv = not is_identity_mass_matrix(M, n)
+        if use_mass_inv:
+            # Validate invertibility eagerly
+            solve_mass_matrix(M, np.zeros(n, dtype=np.float64), name)
 
-        # create wrapper for the right-hand side
         def f(t: float, u: Array) -> Array:
             self.problem.time = t
-            return cast(Array, self.problem.rhs(u))
+            rhs_val = cast(Array, self.problem.rhs(u))
+            if not use_mass_inv:
+                return rhs_val
+            return solve_mass_matrix(M, rhs_val, name)
 
-        # create wrapper for the jacobian
         def jac(t: float, u: Array) -> Matrix:
             self.problem.time = t
-            return self.problem.jacobian(u)
+            J = self.problem.jacobian(u)
+            if not use_mass_inv:
+                return J
+            M_dense = M.toarray() if isinstance(M, sp.spmatrix) else np.asarray(M, dtype=np.float64)
+            J_dense = J.toarray() if isinstance(J, sp.spmatrix) else np.asarray(J, dtype=np.float64)
+            return np.linalg.solve(M_dense, J_dense)
 
-        # create instance of scipy.integrate.BDF
         self.bdf = scipy.integrate.BDF(
             f,
             self.problem.time,

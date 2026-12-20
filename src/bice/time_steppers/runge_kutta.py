@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from .time_steppers import TimeStepper
+from .time_steppers import TimeStepper, solve_mass_matrix
 
 if TYPE_CHECKING:
     from bice.core.problem import Problem
@@ -14,8 +14,7 @@ class RungeKutta4(TimeStepper):
     """
     Classical fourth-order Runge-Kutta (RK4) scheme.
 
-    A popular fourth-order method for the numerical solution of ordinary
-    differential equations.
+    Solves ``M du/dt = rhs(u)`` for invertible mass matrices ``M``.
     """
 
     def step(self, problem: "Problem") -> None:
@@ -27,13 +26,16 @@ class RungeKutta4(TimeStepper):
         problem
             The problem instance to step in time.
         """
-        k1 = problem.rhs(problem.u)
+        M = problem.mass_matrix()
+        name = type(self).__name__
+        u = problem.u
+        k1 = solve_mass_matrix(M, problem.rhs(u), name)
         problem.time += self.dt / 2.0
-        k2 = problem.rhs(problem.u + self.dt / 2 * k1)
-        k3 = problem.rhs(problem.u + self.dt / 2 * k2)
+        k2 = solve_mass_matrix(M, problem.rhs(u + self.dt / 2 * k1), name)
+        k3 = solve_mass_matrix(M, problem.rhs(u + self.dt / 2 * k2), name)
         problem.time += self.dt / 2.0
-        k4 = problem.rhs(problem.u + self.dt * k3)
-        problem.u = problem.u + self.dt / 6.0 * (k1 + 2 * k2 + 2 * k3 + k4)
+        k4 = solve_mass_matrix(M, problem.rhs(u + self.dt * k3), name)
+        problem.u = u + self.dt / 6.0 * (k1 + 2 * k2 + 2 * k3 + k4)
 
 
 class RungeKuttaFehlberg45(TimeStepper):
@@ -42,6 +44,7 @@ class RungeKuttaFehlberg45(TimeStepper):
 
     Local truncation error is estimated by comparison of RK4 and RK5 schemes,
     which is then used to determine the optimal step size for the next step.
+    Solves ``M du/dt = rhs(u)`` for invertible mass matrices ``M``.
     """
 
     # Coefficients related to the independent variable of the evaluations
@@ -113,43 +116,45 @@ class RungeKuttaFehlberg45(TimeStepper):
 
         Raises
         ------
-        Exception
+        RuntimeError
             If the maximum number of rejected steps is exceeded.
         """
-        # Store evaluation values
+        M = problem.mass_matrix()
+        name = type(self).__name__
+        u = problem.u
         t = problem.time
-        k1 = self.dt * problem.rhs(problem.u)
+
+        k1 = self.dt * solve_mass_matrix(M, problem.rhs(u), name)
         problem.time = t + self._a2 * self.dt
-        k2 = self.dt * problem.rhs(problem.u + self._b21 * k1)
+        k2 = self.dt * solve_mass_matrix(M, problem.rhs(u + self._b21 * k1), name)
         problem.time = t + self._a3 * self.dt
-        k3 = self.dt * problem.rhs(problem.u + self._b31 * k1 + self._b32 * k2)
+        k3 = self.dt * solve_mass_matrix(M, problem.rhs(u + self._b31 * k1 + self._b32 * k2), name)
         problem.time = t + self._a4 * self.dt
-        k4 = self.dt * problem.rhs(problem.u + self._b41 * k1 + self._b42 * k2 + self._b43 * k3)
+        k4 = self.dt * solve_mass_matrix(M, problem.rhs(u + self._b41 * k1 + self._b42 * k2 + self._b43 * k3), name)
         problem.time = t + self._a5 * self.dt
-        k5 = self.dt * problem.rhs(problem.u + self._b51 * k1 + self._b52 * k2 + self._b53 * k3 + self._b54 * k4)
+        k5 = self.dt * solve_mass_matrix(M, problem.rhs(u + self._b51 * k1 + self._b52 * k2 + self._b53 * k3 + self._b54 * k4), name)
         problem.time = t + self._a6 * self.dt
-        k6 = self.dt * problem.rhs(problem.u + self._b61 * k1 + self._b62 * k2 + self._b63 * k3 + self._b64 * k4 + self._b65 * k5)
+        k6 = self.dt * solve_mass_matrix(
+            M,
+            problem.rhs(u + self._b61 * k1 + self._b62 * k2 + self._b63 * k3 + self._b64 * k4 + self._b65 * k5),
+            name,
+        )
 
         # Calculate local truncation error
         eps = np.linalg.norm(self._r1 * k1 + self._r3 * k3 + self._r4 * k4 + self._r5 * k5 + self._r6 * k6) / self.dt
 
         # Calculate next step size
-        # NOTE: we may adjust the safety factor here
         dt_old = self.dt
         if eps != 0:
             self.dt = self.dt * min(max(1 * (self.error_tolerance / float(eps)) ** 0.25, 0.5), 2)
 
         # If it is less than the tolerance, the step is accepted and RK4 value is stored
         if eps <= self.error_tolerance:
-            # update problem variables
             problem.time = t + dt_old
-            problem.u = problem.u + self._c1 * k1 + self._c3 * k3 + self._c4 * k4 + self._c5 * k5
-            # reset rejection count
+            problem.u = u + self._c1 * k1 + self._c3 * k3 + self._c4 * k4 + self._c5 * k5
             self.rejection_count = 0
         elif self.rejection_count < self.max_rejections:
-            # if step rejected: repeat step with the adjusted step size
             self.rejection_count += 1
             self.step(problem)
         else:
-            # if we rejected too many steps already: abort with RuntimeError
             raise RuntimeError(f"Runge-Kutta-Fehlberg time-stepper exceeded maximum number of rejected steps: {self.rejection_count}")
