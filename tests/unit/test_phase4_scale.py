@@ -247,3 +247,36 @@ def test_observables_events_checkpoint_and_diagram_storage(tmp_path: Path) -> No
     assert lb.solutions[1].observables["energy"] == pytest.approx(0.5)
     assert lb.solutions[1].bifurcation_type() == "BP"
     np.testing.assert_allclose(lb.solutions[2].data["u"], [2.0, 1.2])
+
+
+@pytest.mark.parametrize(
+    ("pkg", "fmt", "filename"),
+    [
+        ("h5py", "hdf5", "diagram.h5"),
+        ("zarr", "zarr", "diagram.zarr"),
+    ],
+)
+def test_diagram_storage_optional_backends(tmp_path: Path, pkg: str, fmt: str, filename: str) -> None:
+    """Verify HDF5 and Zarr diagram persistence roundtrips when optional extras are installed."""
+    pytest.importorskip(pkg)
+    diag = BifurcationDiagram()
+    diag.parameter_name = "lam"
+    diag.norm_name = "L2"
+    for idx, (p_val, n_val) in enumerate([(0.0, 0.1), (1.0, 0.8)]):
+        sol = Solution()
+        sol.id = 200 + idx
+        sol.p = p_val
+        sol.norm = n_val
+        sol.nunstable_eigenvalues = idx
+        sol.observables = {"energy": p_val + n_val}
+        sol.data = {"u": np.array([p_val, n_val], dtype=np.float64)}
+        diag.active_branch.add_solution_point(sol)
+
+    out = save_diagram(diag, tmp_path / filename, format=fmt, include_states=True)  # type: ignore[arg-type]
+    assert out.exists()
+
+    loaded = load_diagram(out, format=fmt)  # type: ignore[arg-type]
+    assert loaded.parameter_name == "lam"
+    assert len(loaded.active_branch.solutions) == 2
+    assert loaded.active_branch.solutions[1].observables["energy"] == pytest.approx(1.8)
+    np.testing.assert_allclose(loaded.active_branch.solutions[1].data["u"], [1.0, 0.8])

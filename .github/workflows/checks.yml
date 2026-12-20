@@ -70,3 +70,78 @@ jobs:
         with:
           name: coverage-report-${{ matrix.python-version }}
           path: coverage.xml
+
+  headless-smoke:
+    name: Smoke Test Bare Headless Core
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+
+      - name: Install bare core (no extras)
+        run: |
+          uv venv .venv-bare
+          uv pip install --python .venv-bare/bin/python .
+
+      - name: Verify headless core runs without optional dependencies
+        run: |
+          .venv-bare/bin/python -c "
+          import importlib.util, tempfile
+          from pathlib import Path
+          import numpy as np
+          import bice
+          from bice import ContinuationProblem, BifurcationDiagram, Solution, save_diagram, load_diagram
+          for mod in ('matplotlib', 'findiff', 'numdifftools', 'jax'):
+              assert importlib.util.find_spec(mod) is None, f'{mod} should not be installed in bare core'
+          prob = ContinuationProblem(F=lambda u, p: p * u - u**3, u0=np.array([0.8]), params=1.0, param=None)
+          prob.newton_solve()
+          assert abs(float(prob.u[0]) - 1.0) < 1e-6
+          d = BifurcationDiagram()
+          s = Solution()
+          s.p, s.norm = 1.0, 1.0
+          s.data = {'u': prob.u.copy()}
+          d.active_branch.add_solution_point(s)
+          with tempfile.TemporaryDirectory() as tmp:
+              p = save_diagram(d, Path(tmp) / 'bare.npz')
+              loaded = load_diagram(p)
+              assert len(loaded.active_branch.solutions) == 1
+          "
+
+  optional-extras:
+    name: Smoke Test Extra (${{ matrix.extra }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - extra: storage
+            pytest-args: "tests/unit/test_phase4_scale.py -k optional_backends"
+          - extra: jax
+            pytest-args: "tests/unit/test_derivatives.py tests/integration/test_interoperability.py -k jax"
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+
+      - name: Install dependencies with extra '${{ matrix.extra }}'
+        run: uv sync --extra dev --extra ${{ matrix.extra }}
+
+      - name: Run ${{ matrix.extra }} smoke tests
+        run: uv run pytest ${{ matrix.pytest-args }} -v
