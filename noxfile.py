@@ -5,6 +5,7 @@ import nox
 # Global options
 nox.options.sessions = ["lint", "type_check", "test"]
 nox.options.reuse_existing_virtualenvs = True
+nox.options.default_venv_backend = "uv|virtualenv"
 
 
 @nox.session
@@ -23,9 +24,10 @@ def test(session):
 
 @nox.session
 def lint(session):
-    """Lint with ruff."""
+    """Lint and check formatting with ruff."""
     session.install("ruff")
     session.run("ruff", "check", ".")
+    session.run("ruff", "format", "--check", ".")
 
 
 @nox.session
