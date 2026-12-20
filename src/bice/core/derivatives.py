@@ -10,7 +10,7 @@ import numpy as np
 import scipy.sparse as sp
 import scipy.sparse.linalg as spla
 
-from .types import Array, Matrix
+from .types import Array, ArrayLike, Matrix, RealArray
 
 # Optimal float64 finite-difference step constants
 FD_EPS_FORWARD: float = float(np.sqrt(np.finfo(np.float64).eps))  # ~1.49e-8
@@ -530,3 +530,52 @@ class JAXDerivativeBackend:
             rmatvec=lambda w: self.vjp(u_arr, p, np.asarray(w)),
             dtype=np.float64,
         )
+
+
+def fornberg_weights(x: ArrayLike, x0: float = 0.0, n: int = 1) -> RealArray:
+    """
+    Compute finite-difference weights for the ``n``-th derivative at ``x0``.
+
+    Implements Fornberg's (1988) algorithm for arbitrary (possibly non-uniform)
+    1D grids ``x`` using only NumPy, removing the need for ``numdifftools``.
+
+    Parameters
+    ----------
+    x
+        1D array of grid node locations.
+    x0
+        Point at which to approximate the derivative.
+    n
+        Derivative order (``n >= 0``).
+
+    Returns
+    -------
+    RealArray
+        1D array of weights ``w`` of length ``len(x)`` such that
+        ``sum_i w[i] * f(x[i]) ≈ f^(n)(x0)``.
+    """
+    pts = np.asarray(x, dtype=np.float64).ravel()
+    m = pts.size - 1
+    if n < 0 or n > m:
+        raise ValueError(f"Derivative order n={n} must satisfy 0 <= n <= len(x)-1 ({m}).")
+    c = np.zeros((m + 1, n + 1), dtype=np.float64)
+    c1 = 1.0
+    c4 = pts[0] - x0
+    c[0, 0] = 1.0
+    for i in range(1, m + 1):
+        mn = min(i, n)
+        c2 = 1.0
+        c5 = c4
+        c4 = pts[i] - x0
+        for j in range(i):
+            c3 = pts[i] - pts[j]
+            c2 *= c3
+            if j == i - 1:
+                for k in range(mn, 0, -1):
+                    c[i, k] = c1 * (k * c[i - 1, k - 1] - c5 * c[i - 1, k]) / c2
+                c[i, 0] = -c1 * c5 * c[i - 1, 0] / c2
+            for k in range(mn, 0, -1):
+                c[j, k] = (c4 * c[j, k] - k * c[j, k - 1]) / c3
+            c[j, 0] = c4 * c[j, 0] / c3
+        c1 = c2
+    return np.asarray(c[:, n], dtype=np.float64)

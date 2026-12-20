@@ -6,11 +6,11 @@ import copy
 from typing import cast
 
 import findiff
-import numdifftools.fornberg as fornberg
 import numpy as np
 import scipy.sparse as sp
 
 from bice.core import profile
+from bice.core.derivatives import fornberg_weights
 from bice.core.types import Array, DataDict, Matrix, RealArray, Shape
 
 from .pde import PartialDifferentialEquation
@@ -668,8 +668,8 @@ class RobinBC(FDBoundaryConditions):
         # pad x with the ghost point values
         x = self.pad_x(x)
         # obtain FD stencils from Fornberg (1988) algorithm
-        sl = fornberg.fd_weights(x=x[: ao + 1], x0=x[0], n=1)
-        sr = fornberg.fd_weights(x=x[-ao - 1 :], x0=x[-1], n=1)
+        sl = fornberg_weights(x=x[: ao + 1], x0=x[0], n=1)
+        sr = fornberg_weights(x=x[-ao - 1 :], x0=x[-1], n=1)
         # linear part (Q)
         top = np.zeros((1, N))
         top[-1, :ao] = -sl[1:] / (al / bl + sl[0]) if bl != 0 else 0 * sl[1:]
