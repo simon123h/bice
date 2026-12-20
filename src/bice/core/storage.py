@@ -78,10 +78,12 @@ class ContinuationEvent:
     bifurcation_type: str | None = None
     message: str | None = None
     extra: dict[str, Any] = field(default_factory=dict)
+    schema_version: str = SCHEMA_VERSION
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize the event to a JSON-compatible dictionary."""
         return {
+            "schema_version": self.schema_version,
             "kind": self.kind,
             "step": self.step,
             "parameter": self.parameter,
@@ -468,3 +470,86 @@ def apply_step_hooks(problem: Any, sol: Solution, branch: Branch) -> None:
                     bifurcation_type=bif_type,
                 )
             )
+
+
+def diagram_to_summary_dict(diagram: BifurcationDiagram) -> dict[str, Any]:
+    """
+    Convert a :class:`BifurcationDiagram` into a JSON-serializable summary dict.
+
+    Omits heavy state arrays so downstream APIs (such as a companion web UI)
+    can quickly render bifurcation curves, stability styling, observables, and
+    bifurcation markers.
+    """
+    branches_out: list[dict[str, Any]] = []
+    for branch in diagram.branches:
+        sols = branch.solutions
+        obs_keys = sorted({k for s in sols for k in s.observables.keys()})
+        state_keys = sorted(
+            {k for s in sols if isinstance(s.data, dict) for k, v in s.data.items() if isinstance(v, np.ndarray) and v.dtype != object}
+        )
+        observables: dict[str, list[float | None]] = {
+            k: [float(s.observables[k]) if k in s.observables and np.isfinite(s.observables[k]) else None for s in sols] for k in obs_keys
+        }
+        branches_out.append(
+            {
+                "id": int(branch.id),
+                "n_solutions": len(sols),
+                "solution_ids": [int(s.id) for s in sols],
+                "p": [float(s.p) for s in sols],
+                "norm": [float(s.norm) for s in sols],
+                "nunstable_eigenvalues": [s.nunstable_eigenvalues for s in sols],
+                "nunstable_imaginary_eigenvalues": [s.nunstable_imaginary_eigenvalues for s in sols],
+                "bifurcation_types": [s.bifurcation_type() for s in sols],
+                "observable_keys": obs_keys,
+                "observables": observables,
+                "state_keys": state_keys,
+            }
+        )
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "parameter_name": diagram.parameter_name,
+        "norm_name": diagram.norm_name,
+        "xlim": list(diagram.xlim) if diagram.xlim is not None else None,
+        "ylim": list(diagram.ylim) if diagram.ylim is not None else None,
+        "active_branch_id": int(diagram.active_branch.id) if diagram.active_branch is not None else None,
+        "branches": branches_out,
+    }
+
+
+def solution_state_to_dict(sol: Solution) -> dict[str, Any]:
+    """
+    Convert a single :class:`Solution` (including numeric state arrays) to a JSON-serializable dict.
+
+    Complex arrays are encoded as ``{"real": ..., "imag": ..., "shape": ...}``
+    so they roundtrip cleanly without NumPy-specific encoders.
+    """
+    state: dict[str, Any] = {}
+    if isinstance(sol.data, dict):
+        for k, v in sol.data.items():
+            if isinstance(v, np.ndarray) and v.dtype != object:
+                if np.iscomplexobj(v):
+                    state[k] = {
+                        "dtype": "complex",
+                        "shape": list(v.shape),
+                        "real": v.real.tolist(),
+                        "imag": v.imag.tolist(),
+                    }
+                else:
+                    state[k] = {
+                        "dtype": "real",
+                        "shape": list(v.shape),
+                        "values": v.tolist(),
+                    }
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "id": int(sol.id),
+        "branch_id": int(sol.branch.id) if sol.branch is not None else None,
+        "p": float(sol.p),
+        "norm": float(sol.norm),
+        "nunstable_eigenvalues": sol.nunstable_eigenvalues,
+        "nunstable_imaginary_eigenvalues": sol.nunstable_imaginary_eigenvalues,
+        "tangent_p": sol.tangent_p,
+        "bifurcation_type": sol.bifurcation_type(),
+        "observables": {k: float(v) for k, v in sol.observables.items()},
+        "state": state,
+    }

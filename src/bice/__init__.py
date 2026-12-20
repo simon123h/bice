@@ -9,6 +9,7 @@ evolutionary PDEs.
 
 from . import time_steppers
 from .core import (
+    SCHEMA_VERSION,
     BifurcationDiagram,
     BorderedLinearSolver,
     Branch,
@@ -33,10 +34,12 @@ from .core import (
     Profiler,
     Solution,
     available_sparse_backends,
+    diagram_to_summary_dict,
     load_diagram,
     profile,
     register_sparse_backend,
     save_diagram,
+    solution_state_to_dict,
     solve_sparse,
 )
 
@@ -66,6 +69,9 @@ __all__ = [
     "ContinuationEvent",
     "EventEmitter",
     "CheckpointPolicy",
+    "SCHEMA_VERSION",
+    "diagram_to_summary_dict",
+    "solution_state_to_dict",
     "save_diagram",
     "load_diagram",
     "profile",

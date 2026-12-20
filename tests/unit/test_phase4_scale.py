@@ -317,3 +317,39 @@ def test_continuation_problem_auto_fires_step_hooks(tmp_path: Path) -> None:
     assert len(step_events) == 3
     assert len(ckpt_events) == 2
     assert Path(ckpt_events[0].extra["path"]).exists()
+
+
+def test_ui_contract_json_helpers_and_schema_version() -> None:
+    """Verify diagram_to_summary_dict, solution_state_to_dict, and event schema_version."""
+    from bice import SCHEMA_VERSION, diagram_to_summary_dict, solution_state_to_dict
+
+    diag = BifurcationDiagram()
+    diag.parameter_name = "mu"
+    diag.norm_name = "L2"
+    sol = Solution()
+    sol.id = 7
+    sol.p = 1.25
+    sol.norm = 0.5
+    sol.nunstable_eigenvalues = 0
+    sol.observables = {"energy": 0.42}
+    sol.data = {
+        "u": np.array([1.0, 2.0], dtype=np.float64),
+        "mode": np.array([1.0 + 0.5j, -0.5 + 1.0j], dtype=np.complex128),
+    }
+    diag.active_branch.add_solution_point(sol)
+
+    summary = diagram_to_summary_dict(diag)
+    summary_roundtrip = json.loads(json.dumps(summary))
+    assert summary_roundtrip["schema_version"] == SCHEMA_VERSION
+    assert summary_roundtrip["branches"][0]["observables"]["energy"] == [0.42]
+    assert summary_roundtrip["branches"][0]["state_keys"] == ["mode", "u"]
+
+    detail = solution_state_to_dict(sol)
+    detail_roundtrip = json.loads(json.dumps(detail))
+    assert detail_roundtrip["schema_version"] == SCHEMA_VERSION
+    assert detail_roundtrip["state"]["u"] == {"dtype": "real", "shape": [2], "values": [1.0, 2.0]}
+    assert detail_roundtrip["state"]["mode"]["dtype"] == "complex"
+    assert detail_roundtrip["state"]["mode"]["imag"] == [0.5, 1.0]
+
+    ev = ContinuationEvent(kind="step", step=1, parameter=1.25, norm=0.5, branch_id=diag.active_branch.id)
+    assert json.loads(ev.to_json())["schema_version"] == SCHEMA_VERSION

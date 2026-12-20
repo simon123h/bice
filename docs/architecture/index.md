@@ -8,4 +8,5 @@ This documentation describes the architecture of _bice_ based on the [arc42 temp
 
 0*
 1*
+ui_contract
 ```

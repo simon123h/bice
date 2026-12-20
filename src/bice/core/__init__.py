@@ -37,12 +37,15 @@ from .solvers import (
     solve_sparse,
 )
 from .storage import (
+    SCHEMA_VERSION,
     CheckpointPolicy,
     ContinuationEvent,
     EventEmitter,
     ObservableRecorder,
+    diagram_to_summary_dict,
     load_diagram,
     save_diagram,
+    solution_state_to_dict,
 )
 
 __all__ = [
@@ -75,6 +78,9 @@ __all__ = [
     "ContinuationEvent",
     "EventEmitter",
     "CheckpointPolicy",
+    "SCHEMA_VERSION",
+    "diagram_to_summary_dict",
+    "solution_state_to_dict",
     "save_diagram",
     "load_diagram",
     "JAXDerivativeBackend",
