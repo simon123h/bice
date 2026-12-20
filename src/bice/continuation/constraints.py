@@ -123,7 +123,11 @@ class VolumeConstraint(ConstraintEquation):
             # calculate the difference in volumes between current
             # and previous unknowns of the reference equation
             # we use the first entry in u_history as the reference state
-            u_old = self.ref_eq.u_history[0].ravel() if self.ref_eq.u_history else self.group.u[eq_idx]
+            if self.ref_eq.u_history:
+                u_hist = self.ref_eq.u_history[0]
+                u_old = u_hist[self.variable].ravel() if self.variable is not None else u_hist.ravel()
+            else:
+                u_old = self.group.u[eq_idx]
             res[self_idx] = np.mean(u[eq_idx] - u_old)
         else:
             # parametric constraint: calculate the difference between current

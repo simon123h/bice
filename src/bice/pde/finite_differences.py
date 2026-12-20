@@ -385,7 +385,7 @@ class FiniteDifferencesEquation(PartialDifferentialEquation):
         if isinstance(self.nabla, AffineOperator):
             return cast(Array, self.nabla(u))
         if isinstance(self.nabla, list):
-            return cast(Array, self.nabla[direction].dot(u))
+            return cast(Array, self.nabla[direction].dot(u.ravel()).reshape(u.shape))
         raise TypeError(f"nabla has unexpected type: {type(self.nabla)}")
 
     def save(self) -> DataDict:
