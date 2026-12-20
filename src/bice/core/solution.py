@@ -52,6 +52,8 @@ class Solution:
 
         #: value of the solution norm
         self.norm: float = float(problem.norm()) if problem is not None else 0.0
+        #: optional mapping of additional named scalar observables
+        self.observables: dict[str, float] = {}
         #: number of true positive eigenvalues
         self.nunstable_eigenvalues: int | None = None
         #: number of true positive and imaginary eigenvalues
