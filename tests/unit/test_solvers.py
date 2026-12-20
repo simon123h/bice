@@ -103,3 +103,29 @@ def test_mynewtonsolver_no_convergence() -> None:
 
     with pytest.raises(np.linalg.LinAlgError):
         solver.solve(f, u0, jac)
+
+
+def test_newton_norm_uses_absolute_value() -> None:
+    """Test that AbstractNewtonSolver.norm takes absolute values of residuals."""
+    solver = MyNewtonSolver()
+    assert solver.norm(np.array([-10.0, -2.0])) == pytest.approx(10.0)
+    assert solver.norm(np.array([-3.0, 2.0])) == pytest.approx(3.0)
+    assert solver.norm(np.array([3.0 + 4.0j, -1.0 + 0.0j])) == pytest.approx(5.0)
+    assert solver.norm(np.array([], dtype=np.float64)) == 0.0
+
+
+def test_mynewtonsolver_negative_residuals_converge_accurately() -> None:
+    """Regression test: negative residuals must not prematurely trigger convergence."""
+    solver = MyNewtonSolver()
+    # f(u) = 4 - u^2 is strictly negative for |u| > 2; starting at u0=10 keeps f(u) < 0 every step.
+    u0 = np.array([10.0])
+
+    def f(u: Array) -> Array:
+        return 4.0 - u**2
+
+    def jac(u: Array) -> Matrix:
+        return np.diag(-2.0 * u)
+
+    sol = solver.solve(f, u0, jac)
+    np.testing.assert_allclose(sol, [2.0], atol=1e-6)
+    assert solver.niterations is not None and solver.niterations > 1

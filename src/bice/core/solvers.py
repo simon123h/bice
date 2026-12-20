@@ -87,7 +87,9 @@ class AbstractNewtonSolver:
         float
             The norm of the residuals.
         """
-        return float(np.max(residuals))
+        if residuals.size == 0:
+            return 0.0
+        return float(np.max(np.abs(residuals)))
 
     def throw_no_convergence_error(self, res: float | None = None) -> None:
         """
@@ -139,7 +141,7 @@ class MyNewtonSolver(AbstractNewtonSolver):
         The solution vector.
         """
         self._iteration_count = 0
-        u = u0
+        u = u0.copy()
         err: float = 0.0
         while self._iteration_count < self.max_iterations:
             # do a classical Newton step
