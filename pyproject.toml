@@ -36,6 +36,7 @@ jax = [
 dev = [
     "pytest",
     "pytest-cov",
+    "pytest-archon>=0.0.7",
     "ruff",
     "mypy",
     "nox",
