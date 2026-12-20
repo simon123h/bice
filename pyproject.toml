@@ -1,10 +1,10 @@
 [build-system]
-requires = ["setuptools>=61.0"]
+requires = ["setuptools>=64.0", "setuptools-scm>=8.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "bice"
-version = "0.4.6"
+dynamic = ["version"]
 description = "Numerical continuation and bifurcation package"
 readme = "docs/pypi-description.md"
 requires-python = ">=3.12"
@@ -50,10 +50,16 @@ dev = [
 where = ["src"]
 include = ["bice*"]
 
+[tool.setuptools_scm]
+write_to = "src/bice/_version.py"
+version_scheme = "no-guess-dev"
+local_scheme = "no-local-version"
+
 [tool.ruff]
 # Same as Black.
 line-length = 140
 target-version = "py311"
+extend-exclude = ["src/bice/_version.py"]
 
 [tool.ruff.lint]
 # Enable Pyflakes (`F`) and a subset of the pycodestyle (`E`)  codes by default.
@@ -114,6 +120,7 @@ exclude_lines = [
 
 [tool.mypy]
 python_version = "3.12"
+exclude = ["src/bice/_version\\.py"]
 warn_return_any = true
 warn_unused_configs = true
 ignore_missing_imports = true

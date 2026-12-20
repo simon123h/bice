@@ -14,7 +14,8 @@
 #
 import os
 import sys
-import tomllib
+from importlib.metadata import PackageNotFoundError
+from importlib.metadata import version as get_version
 
 sys.path.insert(0, os.path.abspath("../src"))
 
@@ -25,10 +26,11 @@ project = "bice"
 copyright = "2026, Simon Hartmann"
 author = "Simon Hartmann"
 
-# Read version from pyproject.toml
-with open("../pyproject.toml", "rb") as f:
-    pyproject = tomllib.load(f)
-release = pyproject["project"]["version"]
+# Read version from installed package metadata (managed by setuptools-scm)
+try:
+    release = get_version("bice")
+except PackageNotFoundError:
+    release = "0.0.0"
 version = ".".join(release.split(".")[:2])
 
 

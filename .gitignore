@@ -21,3 +21,4 @@ dist/
 .coverage
 coverage.xml
 htmlcov/
+src/bice/_version.py
