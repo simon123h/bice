@@ -9,6 +9,8 @@ updates:
       time: "08:00"
       timezone: "Europe/Zurich"
     open-pull-requests-limit: 10
+    commit-message:
+      prefix: "chore(deps)"
     labels:
       - "dependencies"
       - "python"
@@ -26,6 +28,7 @@ updates:
         patterns:
           - "sphinx*"
           - "myst-parser"
+          - "furo"
       # Group minor and patch updates for everything else (like numpy, scipy)
       python-minor-patch:
         patterns:
@@ -43,6 +46,8 @@ updates:
       time: "08:00"
       timezone: "Europe/Zurich"
     open-pull-requests-limit: 10
+    commit-message:
+      prefix: "ci(deps)"
     labels:
       - "dependencies"
       - "github-actions"
