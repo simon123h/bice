@@ -406,7 +406,7 @@ class HarmonicBalanceProblem:
         self.update_phase_reference(U)
         return U
 
-    def unpack_orbit(self, U: Array) -> tuple[Array, float]:
+    def unpack_orbit(self, U: Array) -> tuple[RealArray, float]:
         """Return ``(u_samples, T)`` where ``u_samples`` has shape ``(Nt, N)``."""
         return np.asarray(U[:-1], dtype=np.float64).reshape((self.Nt, self.N)), float(U[-1])
 

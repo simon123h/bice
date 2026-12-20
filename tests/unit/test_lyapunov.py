@@ -55,10 +55,18 @@ def test_lyapunov_exponents_linear_system_exact() -> None:
     # Before stepping, T == 0 => exponents are zeros
     np.testing.assert_array_equal(calc.exponents, np.zeros(3))
 
+    # Use a deterministic rotated orthonormal basis (non-trivial overlap with all 3 eigendirections)
+    # so alignment is fast and never flaky due to unlucky RNG draws
+    calc.perturbations = [
+        np.array([1.0, 1.0, 1.0]),
+        np.array([1.0, -1.0, 0.5]),
+        np.array([0.5, 1.0, -1.0]),
+    ]
+    calc.orthonormalize()
+
     # Align perturbation basis with eigendirections, then measure exact exponents
-    for _ in range(40):
+    for _ in range(60):
         calc.step()
-    # Reset accumulator after alignment by starting a fresh measurement with aligned perturbations
     aligned = [v.copy() for v in calc.perturbations]
     calc = LyapunovExponentCalculator(prob, nexponents=3, epsilon=1e-5, nintegration_steps=4)
     calc.perturbations = aligned
@@ -81,6 +89,11 @@ def test_lyapunov_exponents_lorenz_spectrum_and_trace() -> None:
 
     # Integrate over T = 35 time units (175 * 20 * 0.01) for reliable chaotic spectrum convergence
     calc = LyapunovExponentCalculator(prob, nexponents=3, epsilon=1e-6, nintegration_steps=20)
+    calc.perturbations = [
+        np.array([1.0, 0.0, 0.0]),
+        np.array([0.0, 1.0, 0.0]),
+        np.array([0.0, 0.0, 1.0]),
+    ]
     for _ in range(175):
         calc.step()
 
