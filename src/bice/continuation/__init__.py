@@ -24,6 +24,12 @@ from .codim2 import (
     continue_fold_curve,
     continue_hopf_curve,
 )
+from .collocation import (
+    OrthogonalCollocationProblem,
+    PeriodicOrbitSolution,
+    gauss_legendre_collocation_matrices,
+    periodic_qr_floquet_multipliers,
+)
 from .constraints import ConstraintEquation, TranslationConstraint, VolumeConstraint
 from .continuation_steppers import NaturalContinuation, PseudoArclengthContinuation
 from .deflation import DeflationOperator
@@ -63,6 +69,10 @@ __all__ = [
     "continue_fold_curve",
     "continue_hopf_curve",
     "continue_branch_point_curve",
+    "OrthogonalCollocationProblem",
+    "PeriodicOrbitSolution",
+    "gauss_legendre_collocation_matrices",
+    "periodic_qr_floquet_multipliers",
     "SteadyNormalForm",
     "NonSimpleNormalForm",
     "HopfNormalForm",
