@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import scipy.linalg
 import scipy.optimize
 import scipy.sparse as sp
+import scipy.sparse.linalg as spla
 
 from .profiling import profile
 from .types import Array, Matrix
@@ -409,3 +410,171 @@ class EigenSolver:
         self.latest_eigenvalues = np.asarray(eigenvalues[idx])
         self.latest_eigenvectors = np.asarray(eigenvectors.T[idx])
         return (self.latest_eigenvalues, self.latest_eigenvectors)
+
+
+class BorderedLinearSolver:
+    """
+    Abstract base class for solving (N + 1) x (N + 1) bordered linear systems.
+
+    Solves systems of the form::
+
+        [ J   b ] [ x ]   [ f ]
+        [ c^T d ] [ y ] = [ g ]
+
+    Used in pseudo-arclength continuation, phase/integral constraints, and
+    minimally augmented bifurcation tracking.
+    """
+
+    def solve(
+        self,
+        J: Matrix,
+        b: Array,
+        c: Array,
+        d: float,
+        f: Array,
+        g: float,
+    ) -> tuple[Array, float]:
+        """
+        Solve the bordered linear system.
+
+        Parameters
+        ----------
+        J
+            The ``(N, N)`` core Jacobian matrix (sparse or dense).
+        b
+            Right border column vector of length ``N``.
+        c
+            Bottom border row vector of length ``N``.
+        d
+            Bottom-right scalar entry.
+        f
+            Top right-hand side vector of length ``N``.
+        g
+            Bottom right-hand side scalar.
+
+        Returns
+        -------
+        tuple[Array, float]
+            The solution pair ``(x, y)``.
+        """
+        raise NotImplementedError("'BorderedLinearSolver' is an abstract base class.")
+
+
+class DirectBorderedLinearSolver(BorderedLinearSolver):
+    """
+    Bordered linear solver that assembles and directly solves the (N + 1) x (N + 1) matrix.
+
+    Reliable even when ``J`` itself is singular (e.g., exactly at a fold point)
+    as long as the full bordered matrix is nonsingular.
+    """
+
+    def __init__(self, use_sparse: bool = True) -> None:
+        """
+        Initialize the DirectBorderedLinearSolver.
+
+        Parameters
+        ----------
+        use_sparse
+            Whether to solve sparse ``J`` using sparse LU (``spsolve``).
+        """
+        self.use_sparse = use_sparse
+
+    @profile
+    def solve(
+        self,
+        J: Matrix,
+        b: Array,
+        c: Array,
+        d: float,
+        f: Array,
+        g: float,
+    ) -> tuple[Array, float]:
+        """Assemble the bordered matrix and solve directly."""
+        N = f.size
+        rhs = np.append(f, g)
+        if self.use_sparse and sp.issparse(J):
+            top = sp.hstack((J, b.reshape((N, 1))), format="csr")
+            bot = sp.csr_matrix(np.append(c, d).reshape((1, N + 1)))
+            A = sp.vstack((top, bot), format="csr")
+            sol = np.asarray(spla.spsolve(A, rhs))
+        else:
+            J_dense = J.toarray() if isinstance(J, sp.spmatrix) else np.asarray(J, dtype=np.float64)
+            A_dense = np.empty((N + 1, N + 1), dtype=np.result_type(J_dense, b, c, f, np.float64))
+            A_dense[:N, :N] = J_dense
+            A_dense[:N, N] = b
+            A_dense[N, :N] = c
+            A_dense[N, N] = d
+            sol = np.asarray(np.linalg.solve(A_dense, rhs))
+        return (cast(Array, sol[:N]), float(np.real_if_close(sol[N])))
+
+
+class KellerBorderedLinearSolver(BorderedLinearSolver):
+    """
+    Keller's bordering (block-elimination) algorithm with automatic fallback.
+
+    Factorizes the unmodified ``N x N`` core matrix ``J`` once (preserving
+    sparsity structure without fill-in from the dense border), solves
+    ``J v = b`` and ``J w = f``, and computes the Schur complement
+    ``y = (g - c^T w) / (d - c^T v)``, ``x = w - y * v``.
+
+    If ``J`` is singular or severely ill-conditioned (e.g., right at a fold
+    point), automatically falls back to :class:`DirectBorderedLinearSolver`
+    so the nonsingular bordered system is still solved accurately.
+    """
+
+    def __init__(self, residual_tol: float = 1e-8) -> None:
+        """
+        Initialize the KellerBorderedLinearSolver.
+
+        Parameters
+        ----------
+        residual_tol
+            Relative residual threshold above which the solver falls back to
+            a direct bordered solve.
+        """
+        self.residual_tol = residual_tol
+        self._fallback = DirectBorderedLinearSolver(use_sparse=True)
+
+    @profile
+    def solve(
+        self,
+        J: Matrix,
+        b: Array,
+        c: Array,
+        d: float,
+        f: Array,
+        g: float,
+    ) -> tuple[Array, float]:
+        """Solve via Keller block elimination with direct fallback near singular J."""
+        try:
+            if sp.issparse(J):
+                lu = spla.splu(sp.csc_matrix(J))
+                v = np.asarray(lu.solve(b))
+                w = np.asarray(lu.solve(f))
+            else:
+                J_dense = np.asarray(J, dtype=np.float64)
+                lu_piv = scipy.linalg.lu_factor(J_dense)
+                v = np.asarray(scipy.linalg.lu_solve(lu_piv, b))
+                w = np.asarray(scipy.linalg.lu_solve(lu_piv, f))
+
+            schur = float(d - np.dot(c, v))
+            if not np.isfinite(schur) or abs(schur) < 1e-14:
+                return cast(tuple[Array, float], self._fallback.solve(J, b, c, d, f, g))
+
+            y = float((g - np.dot(c, w)) / schur)
+            x = cast(Array, w - y * v)
+
+            if not (np.all(np.isfinite(x)) and np.isfinite(y)):
+                return cast(tuple[Array, float], self._fallback.solve(J, b, c, d, f, g))
+
+            # Verify residual; near a fold point J can be nearly singular so fall back if inaccurate
+            res_top = f - (J.dot(x) + b * y)
+            res_bot = g - (float(np.dot(c, x)) + d * y)
+            res_norm = max(float(np.max(np.abs(res_top))) if res_top.size > 0 else 0.0, abs(res_bot))
+            rhs_scale = max(float(np.max(np.abs(f))) if f.size > 0 else 0.0, abs(g), 1.0)
+            if res_norm > self.residual_tol * rhs_scale:
+                return cast(tuple[Array, float], self._fallback.solve(J, b, c, d, f, g))
+
+            return (x, y)
+        except (RuntimeError, np.linalg.LinAlgError):
+            return cast(tuple[Array, float], self._fallback.solve(J, b, c, d, f, g))

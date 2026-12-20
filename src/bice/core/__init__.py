@@ -4,7 +4,14 @@ from .equation import Equation, EquationGroup
 from .problem import Problem
 from .profiling import Profiler, profile
 from .solution import BifurcationDiagram, Branch, Solution
-from .solvers import EigenSolver, MyNewtonSolver, NewtonSolver
+from .solvers import (
+    BorderedLinearSolver,
+    DirectBorderedLinearSolver,
+    EigenSolver,
+    KellerBorderedLinearSolver,
+    MyNewtonSolver,
+    NewtonSolver,
+)
 
 __all__ = [
     "Problem",
@@ -16,6 +23,9 @@ __all__ = [
     "MyNewtonSolver",
     "NewtonSolver",
     "EigenSolver",
+    "BorderedLinearSolver",
+    "DirectBorderedLinearSolver",
+    "KellerBorderedLinearSolver",
     "profile",
     "Profiler",
 ]

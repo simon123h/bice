@@ -89,3 +89,53 @@ def test_volume_constraint() -> None:
     # 0.5 * (u1 + u2) = 10 => u1 + u2 = 20 => 2 * source = 20 => source = 10
     # So u1=10, u2=10, source=10
     np.testing.assert_allclose(prob.u, [10.0, 10.0, 10.0], atol=1e-5)
+
+
+def test_pseudo_arclength_continuation_through_fold() -> None:
+    """Verify PseudoArclengthContinuation smoothly passes through a fold where J is singular."""
+
+    class FoldEquation(Equation):
+        """0 = p - u^2: fold at (u=0, p=0) where J = -2u = 0 is singular."""
+
+        def __init__(self) -> None:
+            super().__init__(shape=(1,))
+            self.p = 1.0
+
+        def rhs(self, u: Array) -> Array:
+            return self.p - u**2
+
+        def jacobian(self, u: Array) -> Array:
+            return np.asarray([[-2.0 * u[0]]])
+
+    class FoldProblem(Problem):
+        def __init__(self) -> None:
+            super().__init__()
+            self.fold_eq = FoldEquation()
+            self.add_equation(self.fold_eq)
+            self.u = np.array([1.0])
+            self.continuation_parameter = (self.fold_eq, "p")
+            self.settings.neigs = 0
+            self.drhs_dp_calls = 0
+
+        def drhs_dp(self, u: Array) -> Array:
+            self.drhs_dp_calls += 1
+            return np.ones_like(u)
+
+    prob = FoldProblem()
+    prob.continuation_stepper.ds = -0.1
+    prob.continuation_stepper.parameter_arc_length_proportion = 0.5
+
+    u_vals = [float(prob.u[0])]
+    p_vals = [prob.get_continuation_parameter()]
+    for _ in range(35):
+        prob.continuation_step()
+        u_vals.append(float(prob.u[0]))
+        p_vals.append(prob.get_continuation_parameter())
+        # Every converged point must satisfy p - u^2 = 0 to machine/tol precision
+        assert abs(p_vals[-1] - u_vals[-1] ** 2) < 1e-7
+
+    # Must have used analytical drhs_dp hook
+    assert prob.drhs_dp_calls > 0
+    # Must have crossed the fold u = 0 into the lower branch u < 0
+    assert min(u_vals) < -0.5
+    assert min(p_vals) == pytest.approx(0.0, abs=0.05)

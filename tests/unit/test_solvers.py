@@ -3,7 +3,12 @@
 import numpy as np
 import pytest
 
-from bice.core.solvers import MyNewtonSolver, NewtonSolver
+from bice.core.solvers import (
+    DirectBorderedLinearSolver,
+    KellerBorderedLinearSolver,
+    MyNewtonSolver,
+    NewtonSolver,
+)
 from bice.core.types import Array, Matrix
 
 
@@ -129,3 +134,34 @@ def test_mynewtonsolver_negative_residuals_converge_accurately() -> None:
     sol = solver.solve(f, u0, jac)
     np.testing.assert_allclose(sol, [2.0], atol=1e-6)
     assert solver.niterations is not None and solver.niterations > 1
+
+
+def test_keller_bordered_solver_sparse_and_singular_fold_fallback() -> None:
+    """Verify KellerBorderedLinearSolver matches DirectBorderedLinearSolver, including at singular J."""
+    import scipy.sparse as sp
+
+    # 1. Nonsingular sparse matrix
+    J = sp.diags([2.0, -3.0, 4.0], format="csr")
+    b = np.array([1.0, 0.5, -1.0])
+    c = np.array([0.2, -0.4, 0.8])
+    d = 1.5
+    f = np.array([1.0, 2.0, 3.0])
+    g = -0.5
+
+    direct = DirectBorderedLinearSolver()
+    keller = KellerBorderedLinearSolver()
+    x_dir, y_dir = direct.solve(J, b, c, d, f, g)
+    x_kel, y_kel = keller.solve(J, b, c, d, f, g)
+
+    np.testing.assert_allclose(x_kel, x_dir, rtol=1e-12, atol=1e-12)
+    assert y_kel == pytest.approx(y_dir, rel=1e-12)
+
+    # 2. Singular J (exact fold: J has a zero eigenvalue, full bordered system is nonsingular)
+    J_sing = sp.diags([0.0, -3.0, 4.0], format="csr")
+    x_dir_s, y_dir_s = direct.solve(J_sing, b, c, d, f, g)
+    x_kel_s, y_kel_s = keller.solve(J_sing, b, c, d, f, g)
+    np.testing.assert_allclose(x_kel_s, x_dir_s, rtol=1e-12, atol=1e-12)
+    assert y_kel_s == pytest.approx(y_dir_s, rel=1e-12)
+    # Verify exact residual of bordered system
+    np.testing.assert_allclose(J_sing.dot(x_kel_s) + b * y_kel_s, f, atol=1e-12)
+    assert float(np.dot(c, x_kel_s) + d * y_kel_s) == pytest.approx(g, abs=1e-12)
