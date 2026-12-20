@@ -8,119 +8,98 @@
 [![Lines of Code](https://img.shields.io/endpoint?url=https%3A%2F%2Ftokei.kojix2.net%2Fbadge%2Fgithub%2Fsimon123h%2Fbice%2Flines)](https://github.com/simon123h/bice)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-A numerical path continuation software written in Python.
+A numerical path continuation and bifurcation analysis package written in Python.
+
+## Key Features
+
+- **Path Continuation:** Track steady-state and time-periodic solution branches past fold and branch points via pseudo-arclength continuation.
+- **Bifurcation Detection:** Monitor eigenvalues, locate fold/Hopf/branch points, and switch branches automatically.
+- **PDEs & Time Steppers:** Built-in finite-difference and pseudospectral discretizations, boundary conditions, and implicit/explicit time steppers.
+- **Fast Derivatives:** Supports analytical Jacobians, graph-colored sparse finite differences, and optional JAX automatic differentiation.
 
 ## Example
 
 Example of a bifurcation diagram with snaking in the Swift-Hohenberg equation obtained with _bice_, see the [corresponding SHE demo](src/bice/demos/notebooks/she.ipynb).
 <img src="src/bice/demos/SHE/sample.svg" alt="Sample bifurcation diagram with snaking" width="900"/>
 
-## Installation
+### Quick Code Example
 
-To install the latest published version from PyPI simply execute:
+```python
+import numpy as np
+from bice import ContinuationProblem, ParameterSet
 
-```bash
-pip3 install bice
+prob = ContinuationProblem(
+    F=lambda u, p: u**2 - p["r"],
+    u0=np.array([1.0]),
+    params=ParameterSet(r=1.0),
+    param="r",
+)
+
+for _ in range(10):
+    prob.continuation_step()
 ```
 
-If you instead want to install the package locally, e.g. for development purposes, you may download the latest version from this git and install it using:
+## Installation
+
+Install the latest published release from PyPI:
+
+```bash
+pip install bice
+```
+
+With optional JAX automatic differentiation support:
+
+```bash
+pip install "bice[jax]"
+```
+
+Or install from source for local development:
 
 ```bash
 git clone https://github.com/simon123h/bice
-pip3 install -e bice/
-```
-
-in any directory of your choice.
-
-### Development Setup
-
-To set up a local development environment with all dependencies, it is recommended to use a virtual environment:
-
-#### Linux / macOS
-
-```bash
-# Create a virtual environment
-python3 -m venv venv
-
-# Activate the virtual environment
-source venv/bin/activate
-
-# Install the package in editable mode with development dependencies
+cd bice
 pip install -e ".[dev]"
-```
-
-#### Windows
-
-```powershell
-# Create a virtual environment
-python -m venv venv
-
-# Activate the virtual environment
-.\venv\Scripts\Activate.ps1
-
-# Install the package in editable mode with development dependencies
-pip install -e ".[dev]"
+# or with uv:
+uv sync --extra dev
 ```
 
 ### Requirements
 
-The software depends on Python 3 and the following third-party packages:
-`numpy`, `scipy`, `matplotlib`, `findiff`, and `numdifftools`.
-All will be installed automatically when installing `bice`.
+`bice` requires **Python >= 3.12** and installs `numpy`, `scipy`, `matplotlib`, `findiff`, and `numdifftools` automatically. Optional `jax` and `jaxlib` dependencies are available via the `bice[jax]` extra.
 
 ## Tutorials
 
-We have first tutorials!
+- [Heat equation tutorial](src/bice/demos/notebooks/heat_eq.ipynb): implementing a PDE and performing time simulation.
+- [Swift-Hohenberg equation tutorial](src/bice/demos/notebooks/she.ipynb): path continuation and snaking bifurcation diagrams.
+- [Predator-prey model tutorial](src/bice/demos/notebooks/lve.ipynb): continuation of time-periodic orbits.
 
-- [Heat equation tutorial](src/bice/demos/notebooks/heat_eq.ipynb): a simple tutorial on how to use bice to implement a first partial differential equation and perform a time simulation of it.
-- [Swift-Hohenberg equation tutorial](src/bice/demos/notebooks/she.ipynb): a simple tutorial on how to use bice's path continuation capabilities.
-- [Predator-prey model tutorial](src/bice/demos/notebooks/lve.ipynb): an introduction into the continuation of periodic orbits.
-
-More will follow soon.
-
-Meanwhile you can check out the less documented [demos](src/bice/demos/).
+Additional scripts and examples are in [src/bice/demos/](src/bice/demos/).
 
 ## Documentation
 
-Click here for the
-[online version of the documentation](https://simon123h.github.io/bice).
+Read the [online documentation](https://simon123h.github.io/bice).
 
 ### Building the documentation locally
-
-The documentation can be generated locally with:
 
 ```bash
 nox -s docs
 ```
 
-The documentation can then be found in the folder `docs`.
-
-You will need to have the development dependencies installed:
-
-```bash
-pip3 install -e ".[dev]"
-```
+The generated HTML documentation will be placed in `docs/_build/html/`.
 
 ### Running Checks
 
-To ensure code quality, you can run the following commands locally:
-
 ```bash
-# Using nox (recommended, handles its own environments)
+# Using nox (handles its own virtual environments via uv/virtualenv)
 nox -s lint
 nox -s type_check
 nox -s test
 
-# Or manually in your active environment:
-# Linting and formatting
+# Or directly in your active environment (e.g. via uv run):
 ruff check .
-ruff format .
-
-# Type checking
+ruff format --check .
 mypy src/bice
-
-# Tests
-pytest tests/
+pytest
 ```
 
 For more details, see [CONTRIBUTING.md](CONTRIBUTING.md).
