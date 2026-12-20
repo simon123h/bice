@@ -4,9 +4,9 @@ _bice_ (Bifurcation Continuation Engine) is a headless-first Python library focu
 
 ## 1.1 Requirements Overview
 
-- **Core Focus**: Deliver accurate, competitive numerical continuation, stability analysis, bifurcation detection/localization, normal forms, branch switching, codimension-2 continuation, and periodic-orbit analysis.
+- **Core Focus**: Deliver accurate, competitive numerical continuation, stability analysis, bifurcation detection/localization, normal forms, branch switching, codimension-2 continuation, and periodic-orbit analysis competitive with tools such as AUTO-07p, pde2path, BifurcationKit.jl, PyCont-Lite, and the non-FEM capabilities of pyoomph.
 - **Pluggable & Library-Agnostic Boundaries**: Offload non-core supporting concerns—spatial discretization, general-purpose ODE/DAE time-stepping, automatic differentiation, sparse direct/iterative solvers, and interactive UI—to specialized external libraries via minimal protocols and adapters, without locking into any single library.
-- **Headless-First Design**: Work seamlessly in scripts, Jupyter notebooks, and headless HPC/cluster environments, while exposing clean persistence and event interfaces for external visualization layers (such as a future companion web UI).
+- **Headless-First Design**: Work seamlessly in scripts, Jupyter notebooks, and headless HPC/cluster environments with minimal core dependencies (`numpy` and `scipy`), while exposing pickle-free persistence (`save_diagram`) and JSON event interfaces (`ContinuationEvent`) for external visualization layers (such as a separate companion Vue 3 + TypeScript web UI repository).
 
 ## 1.2 Quality Goals
 
