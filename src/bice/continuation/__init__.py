@@ -20,6 +20,19 @@ from .codim1 import (
 from .constraints import ConstraintEquation, TranslationConstraint, VolumeConstraint
 from .continuation_steppers import NaturalContinuation, PseudoArclengthContinuation
 from .deflation import DeflationOperator
+from .normal_forms import (
+    BranchSwitchGuess,
+    HopfBranchGuess,
+    HopfNormalForm,
+    NonSimpleNormalForm,
+    SteadyNormalForm,
+    compute_hopf_normal_form,
+    compute_non_simple_normal_form,
+    compute_steady_normal_form,
+    switch_hopf_branch,
+    switch_non_simple_branches,
+    switch_steady_branch,
+)
 from .timeperiodic import TimePeriodicOrbitHandler
 
 __all__ = [
@@ -38,6 +51,17 @@ __all__ = [
     "locate_hopf",
     "solve_2bordered",
     "solve_complex_bordered",
+    "SteadyNormalForm",
+    "NonSimpleNormalForm",
+    "HopfNormalForm",
+    "BranchSwitchGuess",
+    "HopfBranchGuess",
+    "compute_steady_normal_form",
+    "compute_non_simple_normal_form",
+    "compute_hopf_normal_form",
+    "switch_steady_branch",
+    "switch_non_simple_branches",
+    "switch_hopf_branch",
     "DeflationOperator",
     "TimePeriodicOrbitHandler",
 ]
