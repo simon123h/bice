@@ -113,7 +113,7 @@ Enable large-scale 2D/3D PDE workflows, external ecosystem integration, and clea
 - **Observables, Events & Storage**:
   - User-defined multi-observable recorders replacing single scalar `norm()`.
   - Configurable checkpointing, structured step-event hooks, and disk-backed serialization (HDF5 / Zarr + JSON metadata) enabling both HPC workflows and external UI consumption.
-  - Decouple/optionalize `matplotlib` plotting from the headless core.
+  - Decouple/optionalize `matplotlib` plotting from the headless core; keep `core`, `pde`, and `time_steppers` in the single `bice` package (guarded by `pytest-archon` boundary tests) and expose `bice[pde]` / `bice[plot]` as optional extras rather than separate PyPI packages.
 - **Ecosystem & Benchmarks**:
   - Pluggable adapter guides and examples for external discretizations (**FEniCSx**, **Firedrake**, **scikit-fem**, **Dedalus**), time integrators (**SciPy**, **Diffrax**), and AD (**JAX**).
   - Verified benchmark gallery reproducing canonical literature results (1D/2D Swift-Hohenberg snaking & hexagons, 1D/2D Brusselator Turing/Hopf, FitzHugh-Nagumo traveling waves, Cahn-Hilliard / Thin-Film with constraints, Lorenz / Hodgkin-Huxley periodic orbits & codim-2 diagrams).
@@ -124,6 +124,6 @@ Enable large-scale 2D/3D PDE workflows, external ecosystem integration, and clea
 
 Build a rich, interactive localhost web application on top of _bice_'s headless engine and persisted diagram format—without adding frontend/web-server dependencies to the core library.
 
-- **Architecture**: Separate companion package (e.g., `bice-ui` / `bice[ui]`) built with **Vue 3 (Composition API) + TypeScript** backed by a thin local API/WebSocket server.
+- **Architecture**: Separate companion package/repository from day one (e.g., `bice-ui` / `bice[ui]`) built with **Vue 3 (Composition API) + TypeScript** backed by a thin local API/WebSocket server, keeping the Node/frontend toolchain and release cadence independent from the core Python solver.
 - **Stage 1 — Interactive Diagram & Solution Explorer**: Open saved HDF5/Zarr diagrams in the browser (`bice view diagram.h5`), interactively inspect bifurcation diagrams, branch trees, 1D/2D solution fields, complex eigenvalue spectra, and eigenmodes.
 - **Stage 2 — Live Continuation Studio**: Interactive run control (start/pause/reverse continuation, adjust `ds` and solver settings, trigger branch switching from clicked BP/HP/PD points, and stream live progress over WebSockets).
