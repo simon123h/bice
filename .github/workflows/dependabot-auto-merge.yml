@@ -1,0 +1,79 @@
+name: Dependabot Auto-Merge
+
+on:
+  workflow_run:
+    workflows: [ "Checks" ]
+    types: [ completed ]
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  auto-merge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      startsWith(github.event.workflow_run.head_branch, 'dependabot/')
+    permissions:
+      contents: write
+      pull-requests: write
+
+    steps:
+      - name: Enable auto-merge for Dependabot minor and patch PRs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+
+          repo = os.environ["REPO"]
+          head_branch = os.environ["HEAD_BRANCH"]
+
+          raw = subprocess.check_output(
+              ["gh", "api", f"repos/{repo}/pulls?state=open&head={repo.split('/')[0]}:{head_branch}"],
+              text=True,
+          )
+          prs = json.loads(raw)
+          if not prs:
+              print(f"No open PR found for {head_branch}")
+              raise SystemExit(0)
+
+          pr = prs[0]
+          pr_url = pr["html_url"]
+          title = pr["title"]
+          author = (pr.get("user") or {}).get("login", "")
+
+          if author != "dependabot[bot]":
+              print(f"Skipping {pr_url}: author is {author!r}, not dependabot[bot]")
+              raise SystemExit(0)
+
+          # Fast path: Dependabot groups configured strictly for minor/patch updates
+          minor_patch_group = bool(
+              re.search(r"\bin the (?:npm|pip|actions|gradle)-minor-patch group\b", title)
+          )
+
+          # Otherwise verify every "from X.Y.Z to A.B.C" in the title/body is a minor or patch bump
+          semver_ok = False
+          if not minor_patch_group:
+              text = f"{title}\n{pr.get('body') or ''}"
+              bumps = re.findall(r"\bfrom v?(\d+)\.(\d+)(?:\.\d+)? to v?(\d+)\.(\d+)(?:\.\d+)?\b", text)
+              if bumps and all(int(old_maj) == int(new_maj) for old_maj, _, new_maj, _ in bumps):
+                  semver_ok = True
+
+          if not (minor_patch_group or semver_ok):
+              print(f"Skipping {pr_url}: not verified as minor/patch ({title!r})")
+              raise SystemExit(0)
+
+          print(f"Enabling auto-merge for {pr_url} ({title!r})")
+          subprocess.check_call(["gh", "pr", "merge", "--auto", "--merge", pr_url])
+          PY
