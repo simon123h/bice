@@ -75,5 +75,5 @@ jobs:
               raise SystemExit(0)
 
           print(f"Enabling auto-merge for {pr_url} ({title!r})")
-          subprocess.check_call(["gh", "pr", "merge", "--auto", "--merge", pr_url])
+          subprocess.check_call(["gh", "pr", "merge", "--auto", "--squash", pr_url])
           PY
